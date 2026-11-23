@@ -1,0 +1,209 @@
+@font-face {
+  font-family: Nunito;
+  src: url("../../../assets/fonts/nunito/Nunito-Variable.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
+:root {
+  --text: rgb(232 236 245 / 0.86);
+  --dim: rgb(232 236 245 / 0.55);
+  --accent: rgb(150 200 255 / 0.9);
+  --warning: rgb(255 170 120 / 0.95);
+  --panel: rgb(8 10 18 / 0.45);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: var(--text);
+  font-family: Nunito, system-ui, sans-serif;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+#hud.hidden {
+  opacity: 0;
+}
+
+.panel {
+  position: absolute;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+}
+
+.top-left {
+  top: 16px;
+  left: 16px;
+}
+
+.top-right {
+  top: 16px;
+  right: 16px;
+  color: var(--dim);
+}
+
+.bottom-left {
+  bottom: 16px;
+  left: 16px;
+  max-width: min(640px, calc(100vw - 32px));
+}
+
+.bottom-left:not(:has(div:not(:empty))) {
+  display: none;
+}
+
+.speed {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.mode {
+  color: var(--dim);
+}
+
+.gravity {
+  color: var(--warning);
+  white-space: pre-line;
+}
+
+.key {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border: 1px solid var(--dim);
+  border-radius: 4px;
+  text-align: center;
+}
+
+.target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+}
+
+.target.shown {
+  display: block;
+}
+
+.bracket {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+
+.target.edge .bracket {
+  border-style: dashed;
+}
+
+.label {
+  position: absolute;
+  top: -10px;
+  left: 22px;
+  white-space: nowrap;
+  color: var(--dim);
+  text-shadow: 0 0 4px #000;
+}
+
+.target.flip .label {
+  right: 22px;
+  left: auto;
+  text-align: right;
+}
+
+.label .name {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--dim);
+  transition: opacity 1s ease;
+}
+
+.hint.gone {
+  opacity: 0;
+}
+
+.help {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: none;
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px 24px;
+  border-radius: 12px;
+  background: rgb(8 10 18 / 0.8);
+  transform: translate(-50%, -50%);
+}
+
+.help.open {
+  display: block;
+  pointer-events: auto;
+}
+
+.help h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.help dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.help dt {
+  font-weight: 700;
+}
+
+.help dd {
+  margin: 0;
+  color: var(--dim);
+}
+
+.help p {
+  margin: 14px 0 0;
+  color: var(--dim);
+}
+
+.help .credit {
+  font-size: 13px;
+}
+
+.help a {
+  color: inherit;
+}

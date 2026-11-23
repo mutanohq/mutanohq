@@ -1,18 +1,23 @@
 packages:
   - "apps/*"
   - "packages/*"
+  # games/ is stack-agnostic; pnpm includes only subdirectories that define a package.json.
+  - "games/*"
 
 # Every version is declared once, here, and packages refer to it as `catalog:`, so the workspace can never
 # hold two versions of one dependency by accident. A new third-party dependency adds its version here.
 catalog:
   "@resvg/resvg-js": ^2.6.2
   "@types/node": ^26.6.6
+  "@types/three": ^0.187.0
   "@vitest/coverage-v8": ^5.1.0
   astro: ^7.4.11
   oxfmt: ^0.76.0
   oxlint: ^1.91.0
   prettier: ^3.9.10
+  three: ^0.187.0
   typescript: ^7.0.2
+  vite: ^8.3.8
   vitest: ^5.1.0
 
 # Supply-chain rules, applied to every install, local and in CI alike (docs/workspace.md, "Dependency installs").

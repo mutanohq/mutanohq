@@ -1,6 +1,6 @@
 ---
 status: APPROVED
-last_updated: 2026-11-09
+last_updated: 2026-11-23
 scope: Test categories, where each lives, and coverage expectations.
 ---
 
@@ -52,5 +52,7 @@ The coverage script writes a report, as [stack tests](stack-tests.md#coverage) d
 ## Not covered by automated tests
 
 Behavior that no automated test reaches is listed here with how it is verified instead, usually by hand, and why a suite was not added. A gap that is written down can be judged; a gap nobody recorded is found by a user.
+
+- **Drift's rendering, input, and HUD** (`games/drift/src/render/`, `input.ts`, `hud.ts`, `main.ts`). Verified by playing it in a browser: the sky, stars, planets, and a black hole up close, each control in the help panel, and the target marker on and off screen. Their output is pixels from GPU shaders and their input is a person at a keyboard and mouse, so a suite would compare screenshots that differ across GPUs and drivers. The simulation they draw (the universe, flight, autopilot, and HUD formatting) is covered by unit tests.
 
 <!-- Project-specific categories and suites (for example conformance suites, a security suite, a second language's test runner), where they live, the gaps listed under "Not covered by automated tests", and per-area coverage targets. -->

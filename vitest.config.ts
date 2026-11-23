@@ -10,12 +10,13 @@ export default defineConfig({
       { test: { name: "root", include: ["scripts/**/*.test.ts", "scripts/**/*.test.mjs"] } },
       "packages/*/vitest.config.ts",
       "apps/*/vitest.config.ts",
+      "games/*/vitest.config.ts",
     ],
     // A workspace with no tests yet is not a failure.
     passWithNoTests: true,
     coverage: {
       provider: "v8",
-      include: ["packages/*/src/**", "apps/*/src/**", "scripts/**"],
+      include: ["packages/*/src/**", "apps/*/src/**", "games/*/src/**", "scripts/**"],
       exclude: ["**/*.test.ts", "**/*.test.tsx", "**/*.test.mjs"],
     },
   },

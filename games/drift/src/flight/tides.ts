@@ -1,0 +1,43 @@
+import type { Vec3 } from "../universe/position.ts";
+import { SPEED_OF_LIGHT } from "../universe/units.ts";
+
+// Head to foot, in metres, for the stretch a person would feel.
+const BODY_LENGTH = 2;
+// The optional pull moves the ship toward a hole by at most this fraction of its clearance per second, well
+// under what the governor lets the ship fly away with, so the pilot can always leave.
+const PULL_RATE = 0.15;
+// Within this many horizon radii the pull is at full strength; farther out it fades with the square of the
+// distance, the way gravity does.
+const PULL_REACH = 20;
+
+export interface Feel {
+  // The thrust needed to hover in place, in metres per second squared.
+  readonly gravity: number;
+  // How much harder the tide pulls on a person's feet than on their head, in metres per second squared.
+  readonly stretch: number;
+}
+
+// What hovering `distance` metres from the centre of a black hole with horizon radius `radius` would feel
+// like. Both follow the Schwarzschild metric for an observer holding still: hovering takes GM / (r² √(1 −
+// r_s / r)), which runs to infinity at the horizon, and the radial tide is exactly 2GM / r³.
+export function hoverFeel(radius: number, distance: number): Feel {
+  const gm = (radius * SPEED_OF_LIGHT * SPEED_OF_LIGHT) / 2;
+  const redshift = 1 - radius / distance;
+  return {
+    gravity: redshift > 0 ? gm / (distance * distance * Math.sqrt(redshift)) : Infinity,
+    stretch: (2 * gm * BODY_LENGTH) / distance ** 3,
+  };
+}
+
+// A gentle drift, in metres per second, toward a hole `offset` metres away: far gentler than real gravity,
+// but it grows as the ship closes in and dies away at the hole's safe radius, so it never pulls the ship in.
+export function pullOf(offset: Vec3, radius: number, safeRadius: number): Vec3 {
+  const distance = Math.hypot(offset[0], offset[1], offset[2]);
+  const clearance = distance - safeRadius;
+  if (clearance <= 0) {
+    return [0, 0, 0];
+  }
+  const reach = Math.min(1, (PULL_REACH * radius) / distance);
+  const speed = PULL_RATE * clearance * reach * reach;
+  return [(offset[0] / distance) * speed, (offset[1] / distance) * speed, (offset[2] / distance) * speed];
+}

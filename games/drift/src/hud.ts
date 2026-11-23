@@ -1,0 +1,134 @@
+import { type PerspectiveCamera, Vector3 } from "three";
+
+import { hoverFeel } from "./flight/tides.ts";
+import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
+import type { BlackHole } from "./universe/bodies.ts";
+import { type Body, describe, nameOf } from "./universe/describe.ts";
+import type { Vec3 } from "./universe/position.ts";
+import { STANDARD_GRAVITY } from "./universe/units.ts";
+
+export type Mode = "manual" | "autopilot" | "wander";
+
+const MODE_LABELS: Readonly<Record<Mode, string>> = {
+  manual: "Manual",
+  autopilot: "Autopilot",
+  wander: "Wandering",
+};
+// How far in from the screen edge an off-screen target's marker sits, in pixels.
+const EDGE_MARGIN = 28;
+// Black holes closer than this many Schwarzschild radii get the proximity readout.
+const PROXIMITY_RADII = 1e6;
+// A tide this many g head to foot would tear a person apart; the body survives a few dozen only briefly.
+const LETHAL_STRETCH = 100;
+
+export interface HudState {
+  readonly speed: number;
+  readonly setting: number;
+  readonly limited: boolean;
+  readonly mode: Mode;
+  readonly target: { readonly body: Body; readonly offset: Vec3 } | null;
+  readonly nearest: { readonly body: Body; readonly distance: number } | null;
+  readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
+  // Whether black holes pull on the ship.
+  readonly pull: boolean;
+}
+
+function element(id: string): HTMLElement {
+  const found = document.getElementById(id);
+  if (!found) {
+    throw new Error(`The page is missing the #${id} element.`);
+  }
+  return found;
+}
+
+// The instruments drawn over the view. Every text goes in through textContent.
+export class Hud {
+  readonly #root = element("hud");
+  readonly #speed = element("hud-speed");
+  readonly #mode = element("hud-mode");
+  readonly #nearest = element("hud-nearest");
+  readonly #gravity = element("hud-gravity");
+  readonly #marker = element("hud-target");
+  readonly #targetName = element("hud-target-name");
+  readonly #targetKind = element("hud-target-kind");
+  readonly #targetDistance = element("hud-target-distance");
+  readonly #help = element("hud-help");
+  readonly #hint = element("hud-hint");
+  readonly #projected = new Vector3();
+
+  constructor(seed: number) {
+    element("hud-seed").textContent = `Universe ${seed}`;
+  }
+
+  toggle(): void {
+    this.#root.classList.toggle("hidden");
+  }
+
+  toggleHelp(): void {
+    this.#help.classList.toggle("open");
+  }
+
+  setHint(visible: boolean): void {
+    this.#hint.classList.toggle("gone", !visible);
+  }
+
+  update(state: HudState, camera: PerspectiveCamera): void {
+    const setting = state.mode === "manual" ? ` · set ${formatSpeed(state.setting)}` : "";
+    this.#speed.textContent = `${formatSpeed(state.speed)}${setting}`;
+    this.#mode.textContent = MODE_LABELS[state.mode] + (state.limited ? " · held back by gravity" : "");
+    this.#nearest.textContent = state.nearest
+      ? `Nearest: ${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
+      : "";
+    if (state.blackHole && state.blackHole.radii < PROXIMITY_RADII) {
+      const radii = state.blackHole.radii;
+      const hole = state.blackHole.body;
+      const clockRate = Math.sqrt(Math.max(0, 1 - 1 / radii));
+      const feel = hoverFeel(hole.radius, radii * hole.radius);
+      const verdict = feel.stretch / STANDARD_GRAVITY > LETHAL_STRETCH ? ", enough to tear you apart" : "";
+      this.#gravity.textContent =
+        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull ? " · pulling you in" : ""}
+` +
+        `Hovering here takes ${formatAcceleration(feel.gravity)} · ` +
+        `the tide stretches you ${formatAcceleration(feel.stretch)} head to foot${verdict}
+` +
+        `Your clock runs at ${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}% of a distant one`;
+    } else {
+      this.#gravity.textContent = "";
+    }
+    this.#updateTarget(state.target, camera);
+  }
+
+  #updateTarget(target: HudState["target"], camera: PerspectiveCamera): void {
+    this.#marker.classList.toggle("shown", target !== null);
+    if (!target) {
+      return;
+    }
+    this.#targetName.textContent = nameOf(target.body);
+    this.#targetKind.textContent = describe(target.body);
+    this.#targetDistance.textContent = formatDistance(Math.hypot(...target.offset));
+
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const point = this.#projected.set(...target.offset).applyMatrix4(camera.matrixWorldInverse);
+    const behind = point.z > 0;
+    point.applyMatrix4(camera.projectionMatrix);
+    let x = point.x;
+    let y = point.y;
+    if (behind) {
+      x = -x;
+      y = -y;
+    }
+    const offScreen = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
+    if (offScreen) {
+      // Push the marker out along its direction until it meets the screen edge.
+      const scale = 1 / Math.max(Math.abs(x), Math.abs(y), 1e-9);
+      x *= scale;
+      y *= scale;
+    }
+    const left = Math.min(width - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((x + 1) / 2) * width));
+    const top = Math.min(height - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((1 - y) / 2) * height));
+    this.#marker.style.transform = `translate(${left}px, ${top}px)`;
+    this.#marker.classList.toggle("edge", offScreen);
+    this.#marker.classList.toggle("flip", left > width * 0.7);
+  }
+}

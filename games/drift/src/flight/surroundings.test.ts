@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import type { Star } from "../universe/bodies.ts";
+import { planetOffset } from "../universe/planets.ts";
+import { offsetTo, positionAt, translate } from "../universe/position.ts";
+import { LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
+import { Universe } from "../universe/universe.ts";
+import { offsetOf } from "./reach.ts";
+import { carriage, nearestToAim, obstaclesAround, type Sighting } from "./surroundings.ts";
+
+function sighting(id: number, offset: [number, number, number]): Sighting {
+  const body: Star = {
+    kind: "star",
+    id,
+    ly: [0, 0, 0],
+    luminosity: 1,
+    temperature: 5772,
+    radius: SOLAR_RADIUS,
+    mass: 1,
+    stage: "main-sequence",
+    color: [1, 1, 1],
+  };
+  return { body, offset };
+}
+
+describe("nearestToAim", () => {
+  it("picks the body closest to the aim, whatever its distance", () => {
+    const near = sighting(1, [0.1, 0, -1]);
+    const far = sighting(2, [1e10, 0, -1e12]);
+    expect(nearestToAim([near, far], [0, 0, -1], 0.2)).toBe(far);
+  });
+
+  it("finds nothing outside the cone or behind", () => {
+    expect(nearestToAim([sighting(1, [1, 0, -1]), sighting(2, [0, 0, 1])], [0, 0, -1], 0.2)).toBeNull();
+  });
+});
+
+describe("obstaclesAround", () => {
+  const universe = new Universe(7);
+  const position = positionAt([0.5, 0.5, 0.5]);
+  universe.update(position);
+
+  it("holds every black hole in reach and only the stars in range", () => {
+    const obstacles = obstaclesAround(universe, position, 0, 0);
+    const starsInRange = universe.stars.filter(
+      (star) => Math.hypot(...offsetTo(position, star.ly)) <= 0.5 * LIGHT_YEAR,
+    );
+    expect(obstacles.length).toBeGreaterThanOrEqual(starsInRange.length + universe.blackHoles.length);
+    for (const obstacle of obstacles) {
+      const distance = Math.hypot(...obstacle.offset);
+      const isHole = universe.blackHoles.some((hole) => Math.hypot(...offsetTo(position, hole.ly)) === distance);
+      expect(isHole || distance <= 0.5 * LIGHT_YEAR).toBe(true);
+    }
+  });
+
+  it("looks farther when the ship would cover more ground in a frame", () => {
+    const still = obstaclesAround(universe, position, 0, 0).length;
+    const fast = obstaclesAround(universe, position, 0, 20 * LIGHT_YEAR).length;
+    expect(fast).toBeGreaterThan(still);
+  });
+});
+
+describe("carriage", () => {
+  const universe = new Universe(7);
+  universe.update(positionAt([0.5, 0.5, 0.5]));
+  const star = universe.stars.find((candidate) => universe.planetsOf(candidate).length > 0)!;
+  const planet = universe.planetsOf(star)[0]!;
+  const time = 1000;
+  // Two of the planet's radii from its centre.
+  const centre = offsetOf(planet, positionAt(star.ly), time);
+  const near = translate(positionAt(star.ly), [centre[0] + 2 * planet.radius, centre[1], centre[2]]);
+
+  it("moves a ship near a planet along with it", () => {
+    const moved = carriage(universe, near, time, 0.5);
+    const before = planetOffset(planet, time - 0.5);
+    const after = planetOffset(planet, time);
+    for (const axis of [0, 1, 2] as const) {
+      expect(moved[axis]).toBeCloseTo(after[axis] - before[axis], 3);
+    }
+    expect(Math.hypot(...moved)).toBeGreaterThan(0);
+  });
+
+  it("leaves a ship in open space where it is", () => {
+    expect(carriage(universe, positionAt(star.ly), time, 0.5)).toEqual([0, 0, 0]);
+  });
+});

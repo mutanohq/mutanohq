@@ -1,0 +1,110 @@
+// Development only: `?place=` starts the ship next to something to look at, so a change to how it is drawn
+// can be checked without flying there. main.ts reads it only under `import.meta.env.DEV`, so production
+// builds leave it out.
+//
+//   ?place=hole:12          12 horizon radii from the nearest black hole with a disk, a little above it
+//   ?place=hole:12:0.05     the same, with the disk seen nearly edge-on (0) or from above (2 or more)
+//   ?place=bare-hole:12     the nearest black hole without a disk
+//   ?place=planet:gas-giant:1.05   1.05 radii from the nearest planet of that type, on its day side
+//   ?place=star:3           3 radii from the nearest star
+
+import type { Ship } from "./flight/ship.ts";
+import { type Planet, planetOffset, type PlanetType } from "./universe/planets.ts";
+import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
+import type { Universe } from "./universe/universe.ts";
+
+const PLANET_TYPES: readonly PlanetType[] = ["rocky", "lava", "ocean", "ice", "gas-giant", "ice-giant"];
+// Stars searched, nearest first, for a planet of the asked type.
+const PLANET_SEARCH = 400;
+
+export interface Placement {
+  readonly ship: Ship;
+  readonly facing: Vec3;
+}
+
+function normalized(vector: Vec3): Vec3 {
+  const length = Math.hypot(vector[0], vector[1], vector[2]);
+  return [vector[0] / length, vector[1] / length, vector[2] / length];
+}
+
+function at(centre: Position, direction: Vec3, distance: number): Placement {
+  const unit = normalized(direction);
+  const position = translate(centre, [unit[0] * distance, unit[1] * distance, unit[2] * distance]);
+  return { ship: { position, velocity: [0, 0, 0] }, facing: [-unit[0], -unit[1], -unit[2]] };
+}
+
+function positiveNumber(text: string | undefined, fallback: number): number {
+  const value = Number(text);
+  return text !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function nearestBy<T>(items: readonly T[], distance: (item: T) => number): T | undefined {
+  let best: T | undefined;
+  let bestDistance = Infinity;
+  for (const item of items) {
+    const d = distance(item);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = item;
+    }
+  }
+  return best;
+}
+
+// The placement `?place=` asks for, or null when it asks for none. Throws when it names something unknown or
+// out of reach, which shows on the developer's console.
+export function devPlacement(universe: Universe, from: Position, time: number, query: string | null): Placement | null {
+  if (!query) {
+    return null;
+  }
+  const [kind, first, second] = query.split(":");
+  const distanceTo = (ly: Vec3): number => Math.hypot(...offsetTo(from, ly));
+
+  if (kind === "hole" || kind === "bare-hole") {
+    const holes = universe.blackHoles.filter((hole) => (kind === "hole") === (hole.disk !== null));
+    const hole = nearestBy(holes, (candidate) => distanceTo(candidate.ly));
+    if (!hole) {
+      throw new Error(`place: no ${kind === "hole" ? "black hole with a disk" : "bare black hole"} in reach`);
+    }
+    const tilt = positiveNumber(second, 0.15);
+    const normal: Vec3 = hole.disk?.normal ?? [0, 1, 0];
+    // A direction in the disk plane, then lifted toward the normal by `tilt`.
+    const side = normalized(Math.abs(normal[1]) < 0.9 ? [normal[2], 0, -normal[0]] : [1, 0, 0]);
+    const direction: Vec3 = [side[0] + normal[0] * tilt, side[1] + normal[1] * tilt, side[2] + normal[2] * tilt];
+    return at(positionAt(hole.ly), direction, positiveNumber(first, 12) * hole.radius);
+  }
+
+  if (kind === "star") {
+    const star = nearestBy(universe.stars, (candidate) => distanceTo(candidate.ly));
+    if (!star) {
+      throw new Error("place: no star in reach");
+    }
+    return at(positionAt(star.ly), [0.3, 0.4, 0.87], positiveNumber(first, 3) * star.radius);
+  }
+
+  if (kind === "planet") {
+    const type = PLANET_TYPES.find((candidate) => candidate === first);
+    if (!type) {
+      throw new Error(`place: planet type must be one of ${PLANET_TYPES.join(", ")}`);
+    }
+    const stars = [...universe.stars].sort((a, b) => distanceTo(a.ly) - distanceTo(b.ly)).slice(0, PLANET_SEARCH);
+    let planet: Planet | undefined;
+    for (const star of stars) {
+      planet = universe.planetsOf(star).find((candidate) => candidate.type === type);
+      if (planet) {
+        break;
+      }
+    }
+    if (!planet) {
+      throw new Error(`place: no ${type} planet around the ${PLANET_SEARCH} nearest stars`);
+    }
+    // Planet positions move with time; place relative to where it is now, on the side facing its star.
+    const centre = translate(positionAt(planet.star.ly), planetOffset(planet, time));
+    const orbit = planetOffset(planet, time);
+    const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
+    const direction: Vec3 = [toStar[0] + 0.6, toStar[1] + 0.3, toStar[2] + 0.2];
+    return at(centre, direction, positiveNumber(second, 1.1) * planet.radius);
+  }
+
+  throw new Error(`place: unknown kind "${kind}"; use hole, bare-hole, planet, or star`);
+}

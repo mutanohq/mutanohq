@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drift</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <div class="panel top-left">
+        <div id="hud-speed" class="speed"></div>
+        <div id="hud-mode" class="mode"></div>
+      </div>
+      <div class="panel top-right">
+        <span id="hud-seed"></span>
+        <span class="key">?</span>
+        controls
+      </div>
+      <div class="panel bottom-left">
+        <div id="hud-gravity" class="gravity"></div>
+        <div id="hud-nearest"></div>
+      </div>
+      <div id="hud-target" class="target">
+        <div class="bracket"></div>
+        <div class="label">
+          <div id="hud-target-name" class="name"></div>
+          <div id="hud-target-kind"></div>
+          <div id="hud-target-distance"></div>
+        </div>
+      </div>
+      <div id="hud-hint" class="hint">
+        Wandering on its own. Click to take the controls,
+        <span class="key">?</span>
+        for the rest.
+      </div>
+      <div id="hud-help" class="help">
+        <h2>Controls</h2>
+        <dl>
+          <dt>Click</dt>
+          <dd>Steer with the mouse (Esc lets go)</dd>
+          <dt>Arrows</dt>
+          <dd>Turn</dd>
+          <dt>Q / E</dt>
+          <dd>Roll</dd>
+          <dt>W / S, wheel</dt>
+          <dd>Faster / slower</dd>
+          <dt>X</dt>
+          <dd>Stop</dd>
+          <dt>T</dt>
+          <dd>Target what is in the middle of the view</dd>
+          <dt>B</dt>
+          <dd>Target the nearest black hole</dd>
+          <dt>F</dt>
+          <dd>Fly to the target</dd>
+          <dt>C</dt>
+          <dd>Wander on its own</dd>
+          <dt>V</dt>
+          <dd>Switch between the chase view and the cockpit</dd>
+          <dt>G</dt>
+          <dd>Let black holes pull on the ship</dd>
+          <dt>H</dt>
+          <dd>Hide the instruments</dd>
+          <dt>?</dt>
+          <dd>Show or hide this</dd>
+        </dl>
+        <p>
+          Any steering takes the controls back from the autopilot. Nothing can be crashed into: gravity slows the ship
+          near anything it could hit.
+        </p>
+        <p class="credit">
+          The ship is based on
+          <a href="https://sketchfab.com/3d-models/spaceship-6164a883f57f4f13938c3c5999bc0e1f">"SpaceShip"</a>
+          by
+          <a href="https://sketchfab.com/JazOone">JazOone</a>
+          , licensed under
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+          .
+        </p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

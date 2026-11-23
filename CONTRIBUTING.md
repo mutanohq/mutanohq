@@ -15,7 +15,7 @@ pnpm install
 
 Setup also points git at `.githooks/` through `core.hooksPath`, so the hooks described below start working after it and not before. [Tooling](docs/tooling.md#setup) says where each version is pinned, what happens outside it, and how to point git at the hooks by hand.
 
-Start the website for development with `pnpm --filter @mutano/www dev`.
+Start the website for development with `pnpm --filter @mutano/www dev`, and Drift with `pnpm --filter @mutano/drift dev`.
 
 ## Changes
 
@@ -32,14 +32,15 @@ Defects and requests are tracked as GitHub issues, opened through the bug and fe
 
 Each issue carries one label from each group that applies:
 
-| Group     | Labels                                        | Says                                 |
-| --------- | --------------------------------------------- | ------------------------------------ |
-| `type:`   | `bug`, `feature`, `security`, `docs`, `chore` | What kind of work it is              |
-| `pkg:`    | one per library member, by its commit scope   | Which package it is in               |
-| `app:`    | one per application member, by commit scope   | Which app it is in                   |
-| `status:` | `needs-triage`, `blocked`, `upstream`         | Why it is not moving, when it is not |
+| Group     | Labels                                           | Says                                 |
+| --------- | ------------------------------------------------ | ------------------------------------ |
+| `type:`   | `bug`, `feature`, `security`, `docs`, `chore`    | What kind of work it is              |
+| `pkg:`    | one per library member, by its commit scope      | Which package it is in               |
+| `app:`    | one per application member, by commit scope      | Which app it is in                   |
+| `game:`   | one per game under `games/`, by its commit scope | Which game it is in                  |
+| `status:` | `needs-triage`, `blocked`, `upstream`            | Why it is not moving, when it is not |
 
-A single-package project has neither `pkg:` nor `app:` labels. `status:upstream` means the issue waits on a change in a dependency you maintain, as [below](#a-defect-found-mid-task) describes.
+A single-package project has neither `pkg:`, `app:`, nor `game:` labels. `status:upstream` means the issue waits on a change in a dependency you maintain, as [below](#a-defect-found-mid-task) describes.
 
 <!-- Label groups only this project uses, as a table like the one above, such as where a defect surfaced for a project whose packages are used elsewhere. -->
 
