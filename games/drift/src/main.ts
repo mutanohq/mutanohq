@@ -13,15 +13,29 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
+import { Soundscape } from "./audio/soundscape.ts";
 import { devPlacement } from "./dev-placement.ts";
 import { courseTo, nextWanderTarget } from "./flight/autopilot.ts";
 import { obstacleOf, offsetOf, viewingDistance } from "./flight/reach.ts";
+import {
+  clampSpeedForRegime,
+  CRUISE_DEFAULT,
+  type ManualRegime,
+  nextManualRegime,
+  ORBITAL_DEFAULT,
+  ORBITAL_MIN,
+  regimeForSpeed,
+  stepThrottle,
+  type TravelRegime,
+} from "./flight/regimes.ts";
 import { moveShip, type Ship } from "./flight/ship.ts";
+import { stepSteering, ZERO_ANGULAR_VELOCITY } from "./flight/steering.ts";
 import { bodiesInSight, carriage, nearestToAim, obstaclesAround } from "./flight/surroundings.ts";
-import { pullOf } from "./flight/tides.ts";
+import { blackHoleDread, pullOf } from "./flight/tides.ts";
+import { MIN_WARP_DISTANCE, WarpDrive } from "./flight/warp.ts";
 import { Hud, type Mode } from "./hud.ts";
 import { Input } from "./input.ts";
-import { lightOnShip, type ShipLight } from "./render/ship-light.ts";
+import { lightOnShip, type ShipLight, type ShipPlanetBody } from "./render/ship-light.ts";
 import { ShipView } from "./render/ship.ts";
 import { SpaceView } from "./render/view.ts";
 import { parseSeed, randomSeed } from "./seed.ts";
@@ -32,16 +46,12 @@ import { createRandom } from "./universe/random.ts";
 import { ASTRONOMICAL_UNIT, LIGHT_YEAR } from "./universe/units.ts";
 import { Universe } from "./universe/universe.ts";
 
-const FIELD_OF_VIEW = 70;
+const FIELD_OF_VIEW = 68;
 const NEAR = 1;
 const FAR = 1e27;
 const MAX_PIXEL_RATIO = 2;
 // The longest a frame may advance the simulation, in seconds, so a stalled tab does not leap ahead.
 const MAX_FRAME = 0.1;
-// The pilot's speed setting, in metres per second.
-const MIN_SETTING = 100;
-const MAX_SETTING = 1e20;
-const START_SETTING = 3e4;
 // Radians, the cone T looks in for a target.
 const AIM_CONE = 0.2;
 // Seconds wander mode stays at a sight before moving on, and how often the nearest body is looked up.
@@ -49,15 +59,9 @@ const LINGER = 45;
 const SURVEY_INTERVAL = 0.25;
 // Rate per second the autopilot turns the view toward its course.
 const AUTOPILOT_TURN = 1.6;
-// Camera shake near a black hole: at most this many radians, felt from this many horizon radii in.
-const SHAKE_ANGLE = 0.006;
-const SHAKE_RADII = 3000;
+// Camera shake near a black hole scales strongly with proximity dread.
+const MAX_SHAKE_ANGLE = 0.018;
 const HINT_SECONDS = 12;
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
 
 // A random seed per visit, unless the link names one; the address then names it, so a reload or a shared
 // link opens the same universe.
@@ -120,10 +124,9 @@ function main(): void {
   const scene = new Scene();
   const view = new SpaceView(scene, seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
-  // A wide, low-threshold bloom gives stars their glare; around a black hole it would wash disk light over
-  // the shadow, so the lens gets a tight one that only catches the hottest gas.
-  const starBloom = { strength: 0.55, radius: 0.45, threshold: 0.8 };
-  const lensBloom = { strength: 0.4, radius: 0.1, threshold: 1.2 };
+  // Tight HDR bloom keeps pinpoint stars crisp while flaring blazing suns and black-hole photon rings.
+  const starBloom = { strength: 0.38, radius: 0.3, threshold: 1.35 };
+  const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.15 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
@@ -159,21 +162,27 @@ function main(): void {
 
   const input = new Input(canvas);
   const hud = new Hud(seed);
+  const soundscape = new Soundscape();
+  const warp = new WarpDrive();
+
   let mode: Mode = placed ? "manual" : "wander";
-  // Whether black holes pull on the ship; off until the pilot asks for it.
-  let pull = false;
-  let setting = placed ? 0 : START_SETTING;
+  let manualRegime: ManualRegime = placed ? "orbital" : "cruise";
+  let pull = true;
+  let setting = placed ? 0 : ORBITAL_DEFAULT;
+  let angularVelocity = ZERO_ANGULAR_VELOCITY;
+  let angularSpeed = 0;
   let target: Body | null = null;
   let arrivedFor = 0;
   const visited = new Set<number>();
   let nearest: { body: Body; distance: number } | null = null;
   let nearestHole: { body: BlackHole; radii: number } | null = null;
+  let systemPlanets: readonly ShipPlanetBody[] = [];
+  let maxAngularRadius = 0;
   let light: ShipLight | null = null;
   let sinceSurvey = Infinity;
   let clock = 0;
   let last = performance.now();
   let lastTime = now();
-  // Development only: holds the frame still for `drift.bench`.
   const dev = { paused: false };
   const orientation = camera.quaternion.clone();
   const turn = new Quaternion();
@@ -182,7 +191,7 @@ function main(): void {
   const upVector = new Vector3();
 
   const pixelAngle = (): number =>
-    (2 * Math.tan((FIELD_OF_VIEW * Math.PI) / 360)) / renderer.getDrawingBufferSize(new Vector2()).y;
+    (2 * Math.tan((camera.fov * Math.PI) / 360)) / renderer.getDrawingBufferSize(new Vector2()).y;
 
   const forward = (): Vec3 => {
     forwardVector.set(0, 0, -1).applyQuaternion(orientation);
@@ -205,11 +214,18 @@ function main(): void {
     arrivedFor = 0;
   };
 
-  const handleActions = (): void => {
+  const tryEngageWarp = (time: number): boolean => {
+    if (!target || warp.active) {
+      return false;
+    }
+    return warp.start(ship.position, target, time);
+  };
+
+  const handleActions = (time: number): void => {
     for (const action of input.takeActions()) {
       switch (action) {
         case "target": {
-          const sightings = bodiesInSight(universe, ship.position, now(), pixelAngle());
+          const sightings = bodiesInSight(universe, ship.position, time, pixelAngle());
           target = nearestToAim(sightings, forward(), AIM_CONE)?.body ?? target;
           break;
         }
@@ -227,24 +243,53 @@ function main(): void {
             mode = "autopilot";
           }
           break;
+        case "warp":
+          if (warp.active) {
+            warp.cancel();
+          } else if (tryEngageWarp(time)) {
+            mode = "autopilot";
+          }
+          break;
         case "wander":
+          warp.cancel();
           mode = mode === "wander" ? "manual" : "wander";
           if (mode === "wander") {
             pickWanderTarget();
           }
           break;
         case "stop":
+          warp.cancel();
           mode = "manual";
           setting = 0;
+          break;
+        case "toggle-regime":
+          manualRegime = nextManualRegime(manualRegime);
+          setting =
+            manualRegime === "cruise"
+              ? Math.max(setting, CRUISE_DEFAULT * 0.05)
+              : clampSpeedForRegime(setting, "orbital");
+          break;
+        case "toggle-orbit": {
+          const nextLock = !input.isOrbitLocked;
+          input.setOrbitLock(nextLock);
+          shipView.setOrbitMode(nextLock);
+          break;
+        }
+        case "recenter-camera":
+          input.setOrbitLock(false);
+          shipView.recenter();
+          break;
+        case "toggle-mute":
+          soundscape.toggleMute();
           break;
         case "toggle-hud":
           hud.toggle();
           break;
         case "toggle-help":
-          hud.toggleHelp();
+          input.setUiBlocked(hud.toggleHelp());
           break;
         case "toggle-view":
-          shipView.toggleMode();
+          shipView.toggleCockpit();
           break;
         case "toggle-pull":
           pull = !pull;
@@ -261,7 +306,6 @@ function main(): void {
         nearest = { body: star, distance };
       }
     }
-    light = lightOnShip(ship.position, universe.stars, universe.blackHoles);
     nearestHole = null;
     for (const hole of universe.blackHoles) {
       const radii = Math.hypot(...offsetTo(ship.position, hole.ly)) / hole.radius;
@@ -285,55 +329,108 @@ function main(): void {
     if (clock > HINT_SECONDS) {
       hud.setHint(false);
     }
+    if (input.consumeGesture()) {
+      soundscape.unlock();
+    }
 
-    handleActions();
+    handleActions(time);
     const steering = input.takeSteering(dt);
     if (steering.touched && mode !== "manual") {
+      warp.cancel();
       mode = "manual";
-      setting = Math.max(MIN_SETTING, Math.hypot(...ship.velocity));
+      const currentSpeed = Math.hypot(...ship.velocity);
+      setting = Math.max(ORBITAL_MIN, currentSpeed);
+      manualRegime = regimeForSpeed(setting);
+      setting = clampSpeedForRegime(setting, manualRegime);
     }
-    if (mode === "manual") {
-      turn.setFromAxisAngle(new Vector3(0, 1, 0), steering.yaw);
+
+    if (mode === "manual" && !warp.active) {
+      const step = stepSteering(
+        angularVelocity,
+        {
+          mouseYaw: steering.mouseYaw,
+          mousePitch: steering.mousePitch,
+          keyYaw: steering.keyYaw,
+          keyPitch: steering.keyPitch,
+          keyRoll: steering.keyRoll,
+        },
+        dt,
+      );
+      angularVelocity = step.velocity;
+      angularSpeed = step.angularSpeed;
+      turn.setFromAxisAngle(new Vector3(0, 1, 0), step.yaw);
       orientation.multiply(turn);
-      turn.setFromAxisAngle(new Vector3(1, 0, 0), steering.pitch);
+      turn.setFromAxisAngle(new Vector3(1, 0, 0), step.pitch);
       orientation.multiply(turn);
-      turn.setFromAxisAngle(new Vector3(0, 0, 1), steering.roll);
+      turn.setFromAxisAngle(new Vector3(0, 0, 1), step.roll);
       orientation.multiply(turn).normalize();
       if (steering.throttle !== 1) {
-        setting = Math.min(MAX_SETTING, Math.max(MIN_SETTING, Math.max(setting, MIN_SETTING) * steering.throttle));
+        const throttled = stepThrottle(setting, manualRegime, steering.throttle);
+        setting = throttled.setting;
+        manualRegime = throttled.regime;
       }
+    } else {
+      angularVelocity = ZERO_ANGULAR_VELOCITY;
+      angularSpeed = 0;
     }
 
-    let intent = { direction: forward(), speed: setting };
-    if (mode === "wander" && !target) {
+    if (mode === "wander" && !target && !warp.active) {
       pickWanderTarget();
     }
-    if (mode !== "manual" && target) {
-      const offset = offsetOf(target, ship.position, time);
-      const course = courseTo(offset, viewingDistance(target), forward());
-      upVector.set(0, 1, 0).applyQuaternion(orientation);
-      orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
-      intent = { direction: course.direction, speed: course.speed };
-      if (mode === "wander" && course.arrived) {
-        arrivedFor += dt;
-        if (arrivedFor > LINGER) {
-          pickWanderTarget();
-        }
+    if (mode !== "manual" && target && !warp.active) {
+      const targetDist = Math.hypot(...offsetOf(target, ship.position, time));
+      if (targetDist >= MIN_WARP_DISTANCE) {
+        tryEngageWarp(time);
       }
     }
 
-    const speed = Math.hypot(...ship.velocity);
-    const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
-    const limit = moveShip(ship, intent, obstacles, dt);
-    // By the planets' own clock, which runs on through a stalled frame that `dt` is capped for.
-    ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
-    lastTime = time;
-    if (pull && nearestHole) {
-      const hole = nearestHole.body;
-      const offset = offsetTo(ship.position, hole.ly);
-      const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);
-      ship.position = translate(ship.position, [drift[0] * dt, drift[1] * dt, drift[2] * dt]);
+    const warpStep = warp.step(dt, ship.position);
+    let intent = { direction: forward(), speed: setting };
+    let limit = Infinity;
+
+    if (warpStep.active) {
+      if (warpStep.look) {
+        upVector.set(0, 1, 0).applyQuaternion(orientation);
+        orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
+      }
+      if (warpStep.position) {
+        ship.position = warpStep.position;
+        ship.velocity = [0, 0, 0];
+      }
+      intent = { direction: forward(), speed: warpStep.phase === "exit" ? CRUISE_DEFAULT * 0.01 : 0 };
+      if (warpStep.phase === "exit") {
+        manualRegime = "orbital";
+        setting = ORBITAL_DEFAULT;
+      }
+    } else {
+      if (mode !== "manual" && target) {
+        const offset = offsetOf(target, ship.position, time);
+        const course = courseTo(offset, viewingDistance(target), forward());
+        upVector.set(0, 1, 0).applyQuaternion(orientation);
+        orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
+        intent = { direction: course.direction, speed: course.speed };
+        manualRegime = regimeForSpeed(course.speed);
+        if (mode === "wander" && course.arrived) {
+          arrivedFor += dt;
+          if (arrivedFor > LINGER) {
+            pickWanderTarget();
+          }
+        }
+      }
+      const speed = Math.hypot(...ship.velocity);
+      const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
+      limit = moveShip(ship, intent, obstacles, dt);
+      // By the planets' own clock, which runs on through a stalled frame that `dt` is capped for.
+      ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
+      if (pull && nearestHole) {
+        const hole = nearestHole.body;
+        const offset = offsetTo(ship.position, hole.ly);
+        const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);
+        ship.position = translate(ship.position, [drift[0] * dt, drift[1] * dt, drift[2] * dt]);
+      }
     }
+
+    lastTime = time;
     universe.update(ship.position);
 
     sinceSurvey += dt;
@@ -341,30 +438,81 @@ function main(): void {
       survey();
       sinceSurvey = 0;
     }
+    light = lightOnShip(ship.position, universe.stars, universe.blackHoles, systemPlanets);
 
-    // A black hole close by shakes the view; the ship's heading itself stays steady.
     const hole = nearestHole;
-    const tremor = hole ? SHAKE_ANGLE * smoothstep(SHAKE_RADII, 4, hole.radii) : 0;
+    const dread = hole ? blackHoleDread(hole.radii) : 0;
+    const tremor = MAX_SHAKE_ANGLE * dread * dread;
     shake.setFromAxisAngle(
       new Vector3(Math.sin(clock * 13.1), Math.sin(clock * 17.3 + 1), Math.sin(clock * 7.7 + 2)).normalize(),
-      tremor * Math.sin(clock * 23.0) * Math.sin(clock * 3.1),
+      tremor * Math.sin(clock * 27.0) * Math.sin(clock * 4.3),
     );
-    // Engines push while the ship gathers speed toward what it is asked for, and idle once there.
+
+    const speed = Math.hypot(...ship.velocity);
     const gathering = intent.speed > speed * 1.05 ? 1 : 0;
-    shipView.update({ heading: orientation, dt, thrust: intent.speed > 0 ? 0.3 + 0.7 * gathering : 0, light });
+    const thrust = warpStep.active ? 1 : intent.speed > 0 ? 0.3 + 0.7 * gathering : 0;
+    shipView.update({
+      heading: orientation,
+      dt,
+      thrust,
+      light,
+      maxAngularRadius,
+      warpStretch: warpStep.stretch,
+      orbitYaw: steering.orbitYaw,
+      orbitPitch: steering.orbitPitch,
+      cameraZoom: steering.cameraZoom,
+      orbiting: steering.orbiting,
+    });
+    if (Math.abs(camera.fov - shipView.fov) > 0.02) {
+      camera.fov = shipView.fov;
+      camera.updateProjectionMatrix();
+    }
     camera.quaternion.copy(shipView.cameraRotation).multiply(shake);
     camera.updateMatrixWorld();
 
-    view.draw({ renderer, camera, universe, position: ship.position, time, clock, pixelAngle: pixelAngle() });
+    const frameView = view.draw({
+      renderer,
+      camera,
+      universe,
+      position: ship.position,
+      time,
+      clock,
+      pixelAngle: pixelAngle(),
+      warpStretch: warpStep.stretch,
+      warpDirection: warpStep.look ?? forward(),
+    });
+    maxAngularRadius = frameView.maxAngularRadius;
+    systemPlanets = frameView.systemPlanets;
+
+    shipView.updateEnvironment(renderer, light, dt);
     Object.assign(bloom, view.lens.pass.enabled ? lensBloom : starBloom);
     composer.render(dt);
 
+    const activeRegime: TravelRegime = warpStep.active ? "warp" : manualRegime;
+    const inEclipse = light !== null && light.eclipse < 0.25 && !light.broad;
+    soundscape.update({
+      maxAngularRadius,
+      blackHoleRadii: hole ? hole.radii : null,
+      speed,
+      thrust,
+      angularSpeed,
+      warpPhase: warpStep.phase,
+      warpProgress: warpStep.progress,
+      inEclipse,
+    });
+
     hud.update(
       {
-        speed: Math.hypot(...ship.velocity),
+        speed,
         setting,
         limited: limit < intent.speed * 0.99,
         mode,
+        regime: activeRegime,
+        cameraMode: shipView.mode,
+        orbitLocked: input.isOrbitLocked,
+        inEclipse,
+        muted: soundscape.isMuted,
+        warpPhase: warpStep.phase,
         target: target ? { body: target, offset: offsetOf(target, ship.position, time) } : null,
         nearest: nearest && nearest.distance < LIGHT_YEAR * 1e4 ? nearest : null,
         blackHole: hole,
@@ -377,12 +525,7 @@ function main(): void {
   requestAnimationFrame(frame);
 
   if (import.meta.env.DEV) {
-    // `drift.bench(frames)` in the console redraws the last frame that many times, waiting for the GPU after
-    // each, and returns the milliseconds per frame. It runs in a hidden tab, where animation frames stall.
-    // `drift.composer.passes[i].enabled` turns a pass off to see what it costs, and `drift.pause(true)` stops
-    // the world so successive runs draw the same frame.
     const pixel = new Uint8Array(4);
-    // Reading a pixel back from the screen waits for the GPU to finish the frame.
     const finish = (): void => {
       renderer.setRenderTarget(null);
       const gl = renderer.getContext();
@@ -398,7 +541,6 @@ function main(): void {
       }
       return (performance.now() - start) / frames;
     };
-    // The whole frame and what each pass between the first and the last adds to it, in milliseconds.
     const profile = (frames = 40): Record<string, number> => {
       const costs: Record<string, number> = {};
       const total = bench(frames);

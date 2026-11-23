@@ -1,4 +1,4 @@
-// Keyboard, mouse, and wheel input, gathered between frames.
+// Keyboard, mouse, orbit-drag, and wheel input, gathered between frames.
 
 export type Action =
   | "target"
@@ -9,7 +9,12 @@ export type Action =
   | "toggle-hud"
   | "toggle-help"
   | "toggle-view"
-  | "toggle-pull";
+  | "toggle-pull"
+  | "warp"
+  | "toggle-regime"
+  | "toggle-orbit"
+  | "recenter-camera"
+  | "toggle-mute";
 
 const ACTIONS: Readonly<Record<string, Action>> = {
   KeyT: "target",
@@ -20,30 +25,44 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   KeyH: "toggle-hud",
   KeyV: "toggle-view",
   KeyG: "toggle-pull",
+  KeyJ: "warp",
+  Tab: "toggle-regime",
+  KeyO: "toggle-orbit",
+  KeyR: "recenter-camera",
+  KeyM: "toggle-mute",
   Slash: "toggle-help",
 };
 // Keys whose holding steers or throttles the ship.
 const HELD = new Set(["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 // Radians of turn per pixel of mouse movement.
 const MOUSE_SENSITIVITY = 0.0018;
-// Radians per second the arrow keys and Q/E turn the ship.
-const KEY_TURN_RATE = 0.9;
-const KEY_ROLL_RATE = 1.2;
+const ORBIT_SENSITIVITY = 0.0045;
 // Speed changes tenfold per second while W or S is held, and by this factor per wheel step.
 const THROTTLE_RATE = Math.log(10);
-const WHEEL_STEP = 1.5;
+const WHEEL_STEP = 1.45;
+const ZOOM_STEP = 1.15;
 // A wheel event's deltaY in pixels that counts as one step; line and page deltas count as one each.
 const WHEEL_PIXELS = 100;
 
 export interface Steering {
-  // Radians to turn about the ship's own axes this frame.
-  readonly yaw: number;
-  readonly pitch: number;
-  readonly roll: number;
+  // Mouse turn deltas in radians gathered since the last frame.
+  readonly mouseYaw: number;
+  readonly mousePitch: number;
+  // Held key steering axes in [-1, 1].
+  readonly keyYaw: number;
+  readonly keyPitch: number;
+  readonly keyRoll: number;
   // Factor to multiply the speed setting by.
   readonly throttle: number;
-  // Whether the pilot touched any control, which hands the ship back from the autopilot.
+  // Whether the pilot touched any flight control, which hands the ship back from the autopilot.
   readonly touched: boolean;
+  // Free-orbit / cockpit-look deltas in radians.
+  readonly orbitYaw: number;
+  readonly orbitPitch: number;
+  // Camera zoom multiplier (> 1 zooms out).
+  readonly cameraZoom: number;
+  // Whether free-orbit mode is currently active (RMB drag or orbit lock).
+  readonly orbiting: boolean;
 }
 
 export class Input {
@@ -51,18 +70,44 @@ export class Input {
   #actions: Action[] = [];
   #mouseX = 0;
   #mouseY = 0;
+  #orbitX = 0;
+  #orbitY = 0;
   #wheelSteps = 0;
+  #zoomSteps = 0;
+  #orbitDrag = false;
+  #orbitLock = false;
+  #uiBlocked = false;
+  #hadGesture = false;
   readonly #surface: HTMLElement;
 
   constructor(surface: HTMLElement) {
     this.#surface = surface;
-    surface.addEventListener("click", () => {
-      if (document.pointerLockElement !== surface) {
+    surface.addEventListener("contextmenu", (event) => event.preventDefault());
+    surface.addEventListener("mousedown", (event) => {
+      this.#hadGesture = true;
+      if (this.#uiBlocked) {
+        return;
+      }
+      if (event.button === 0 && document.pointerLockElement !== surface) {
         void surface.requestPointerLock();
+      } else if (event.button === 2) {
+        this.#orbitDrag = true;
+      }
+    });
+    window.addEventListener("mouseup", (event) => {
+      if (event.button === 2) {
+        this.#orbitDrag = false;
       }
     });
     document.addEventListener("mousemove", (event) => {
-      if (document.pointerLockElement === surface) {
+      if (this.#uiBlocked) {
+        return;
+      }
+      const locked = document.pointerLockElement === surface;
+      if (this.#orbitDrag || (locked && this.#orbitLock)) {
+        this.#orbitX += event.movementX;
+        this.#orbitY += event.movementY;
+      } else if (locked) {
         this.#mouseX += event.movementX;
         this.#mouseY += event.movementY;
       }
@@ -70,20 +115,38 @@ export class Input {
     surface.addEventListener(
       "wheel",
       (event) => {
+        if (this.#uiBlocked) {
+          return;
+        }
         event.preventDefault();
         const steps =
           event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY / WHEEL_PIXELS : Math.sign(event.deltaY);
-        this.#wheelSteps -= steps;
+        if (this.#orbitDrag || this.#orbitLock || event.altKey) {
+          this.#zoomSteps += steps;
+        } else {
+          this.#wheelSteps -= steps;
+        }
       },
       { passive: false },
     );
     window.addEventListener("keydown", (event) => {
+      this.#hadGesture = true;
       if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      if (this.#uiBlocked) {
+        if ((event.code === "Slash" || event.code === "Escape") && !event.repeat) {
+          this.#actions.push("toggle-help");
+          event.preventDefault();
+        }
         return;
       }
       const action = ACTIONS[event.code];
       if (action && !event.repeat) {
         this.#actions.push(action);
+      }
+      if (event.code === "Tab") {
+        event.preventDefault();
       }
       if (HELD.has(event.code)) {
         this.#held.add(event.code);
@@ -91,11 +154,48 @@ export class Input {
       }
     });
     window.addEventListener("keyup", (event) => this.#held.delete(event.code));
-    window.addEventListener("blur", () => this.#held.clear());
+    window.addEventListener("blur", () => {
+      this.#held.clear();
+      this.#orbitDrag = false;
+    });
   }
 
   get isSteeringWithMouse(): boolean {
-    return document.pointerLockElement === this.#surface;
+    return document.pointerLockElement === this.#surface && !this.#orbitLock && !this.#uiBlocked;
+  }
+
+  get isOrbitLocked(): boolean {
+    return this.#orbitLock;
+  }
+
+  setOrbitLock(locked: boolean): void {
+    this.#orbitLock = locked;
+  }
+
+  // Releases mouse capture and suspends flight input whenever a menu or modal overlay opens.
+  setUiBlocked(blocked: boolean): void {
+    this.#uiBlocked = blocked;
+    if (blocked) {
+      this.#held.clear();
+      this.#orbitDrag = false;
+      this.#mouseX = 0;
+      this.#mouseY = 0;
+      this.#orbitX = 0;
+      this.#orbitY = 0;
+      this.#wheelSteps = 0;
+      this.#zoomSteps = 0;
+      if (document.pointerLockElement === this.#surface) {
+        document.exitPointerLock?.();
+      }
+    }
+  }
+
+  consumeGesture(): boolean {
+    if (!this.#hadGesture) {
+      return false;
+    }
+    this.#hadGesture = false;
+    return true;
   }
 
   takeActions(): Action[] {
@@ -104,18 +204,39 @@ export class Input {
     return actions;
   }
 
-  // The steering gathered since the last call, for a frame lasting `dt` seconds.
+  // The steering and camera-orbit input gathered since the last call, for a frame lasting `dt` seconds.
   takeSteering(dt: number): Steering {
     const axis = (positive: string, negative: string): number =>
       (this.#held.has(positive) ? 1 : 0) - (this.#held.has(negative) ? 1 : 0);
-    const yaw = -this.#mouseX * MOUSE_SENSITIVITY + axis("ArrowLeft", "ArrowRight") * KEY_TURN_RATE * dt;
-    const pitch = -this.#mouseY * MOUSE_SENSITIVITY + axis("ArrowUp", "ArrowDown") * KEY_TURN_RATE * dt;
-    const roll = axis("KeyQ", "KeyE") * KEY_ROLL_RATE * dt;
+    const mouseYaw = -this.#mouseX * MOUSE_SENSITIVITY;
+    const mousePitch = -this.#mouseY * MOUSE_SENSITIVITY;
+    const keyYaw = axis("ArrowLeft", "ArrowRight");
+    const keyPitch = axis("ArrowUp", "ArrowDown");
+    const keyRoll = axis("KeyQ", "KeyE");
     const throttle = Math.exp(axis("KeyW", "KeyS") * THROTTLE_RATE * dt) * WHEEL_STEP ** this.#wheelSteps;
     const touched = this.#mouseX !== 0 || this.#mouseY !== 0 || this.#wheelSteps !== 0 || this.#held.size > 0;
+    const orbitYaw = -this.#orbitX * ORBIT_SENSITIVITY;
+    const orbitPitch = -this.#orbitY * ORBIT_SENSITIVITY;
+    const cameraZoom = ZOOM_STEP ** this.#zoomSteps;
+    const orbiting = this.#orbitDrag || this.#orbitLock;
     this.#mouseX = 0;
     this.#mouseY = 0;
+    this.#orbitX = 0;
+    this.#orbitY = 0;
     this.#wheelSteps = 0;
-    return { yaw, pitch, roll, throttle, touched };
+    this.#zoomSteps = 0;
+    return {
+      mouseYaw,
+      mousePitch,
+      keyYaw,
+      keyPitch,
+      keyRoll,
+      throttle,
+      touched,
+      orbitYaw,
+      orbitPitch,
+      cameraZoom,
+      orbiting,
+    };
   }
 }

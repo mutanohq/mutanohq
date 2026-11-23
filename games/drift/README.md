@@ -18,17 +18,22 @@ In development, `?place=` starts the ship next to something to look at, for chec
 
 | Input              | Action                                        |
 | ------------------ | --------------------------------------------- |
-| Click              | Steer with the mouse (Esc lets go)            |
+| Left click         | Steer with the mouse (Esc lets go)            |
+| Right drag / O     | Free-orbit camera around the ship             |
+| R                  | Re-center camera behind the ship              |
 | Arrows             | Turn                                          |
 | Q / E              | Roll                                          |
-| W / S, mouse wheel | Faster or slower, from 100 m/s to 10,000 ly/s |
+| W / S, mouse wheel | Faster or slower (wheel zooms while orbiting) |
+| Tab                | Switch Orbital / System Cruise regime         |
+| J                  | Engage Interstellar Warp to distant target    |
 | X                  | Stop                                          |
 | T                  | Target what is in the middle of the view      |
 | B                  | Target the nearest black hole                 |
 | F                  | Fly to the target                             |
-| G                  | Let black holes pull on the ship              |
+| G                  | Toggle black-hole gravity pull                |
 | C                  | Wander on its own (the game starts this way)  |
 | V                  | Switch between the chase view and the cockpit |
+| M                  | Mute or unmute procedural soundscape          |
 | H                  | Hide the instruments                          |
 | ?                  | Show the controls                             |
 

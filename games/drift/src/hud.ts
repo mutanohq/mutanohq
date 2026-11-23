@@ -1,7 +1,10 @@
 import { type PerspectiveCamera, Vector3 } from "three";
 
+import type { TravelRegime } from "./flight/regimes.ts";
 import { hoverFeel } from "./flight/tides.ts";
+import type { WarpPhase } from "./flight/warp.ts";
 import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
+import type { CameraMode } from "./render/ship.ts";
 import type { BlackHole } from "./universe/bodies.ts";
 import { type Body, describe, nameOf } from "./universe/describe.ts";
 import type { Vec3 } from "./universe/position.ts";
@@ -14,6 +17,26 @@ const MODE_LABELS: Readonly<Record<Mode, string>> = {
   autopilot: "Autopilot",
   wander: "Wandering",
 };
+
+const REGIME_LABELS: Readonly<Record<TravelRegime, string>> = {
+  orbital: "Orbital",
+  cruise: "System Cruise",
+  warp: "Interstellar Warp",
+};
+
+const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
+  chase: "Chase",
+  orbit: "Free Orbit",
+  cockpit: "Cockpit",
+};
+
+const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
+  idle: "",
+  charge: "Warp charging",
+  transit: "Warp transit",
+  exit: "Dropping from warp",
+};
+
 // How far in from the screen edge an off-screen target's marker sits, in pixels.
 const EDGE_MARGIN = 28;
 // Black holes closer than this many Schwarzschild radii get the proximity readout.
@@ -26,6 +49,12 @@ export interface HudState {
   readonly setting: number;
   readonly limited: boolean;
   readonly mode: Mode;
+  readonly regime: TravelRegime;
+  readonly cameraMode: CameraMode;
+  readonly orbitLocked: boolean;
+  readonly inEclipse: boolean;
+  readonly muted: boolean;
+  readonly warpPhase: WarpPhase;
   readonly target: { readonly body: Body; readonly offset: Vec3 } | null;
   readonly nearest: { readonly body: Body; readonly distance: number } | null;
   readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
@@ -46,6 +75,7 @@ export class Hud {
   readonly #root = element("hud");
   readonly #speed = element("hud-speed");
   readonly #mode = element("hud-mode");
+  readonly #audio = element("hud-audio");
   readonly #nearest = element("hud-nearest");
   readonly #gravity = element("hud-gravity");
   readonly #marker = element("hud-target");
@@ -64,8 +94,8 @@ export class Hud {
     this.#root.classList.toggle("hidden");
   }
 
-  toggleHelp(): void {
-    this.#help.classList.toggle("open");
+  toggleHelp(): boolean {
+    return this.#help.classList.toggle("open");
   }
 
   setHint(visible: boolean): void {
@@ -73,9 +103,24 @@ export class Hud {
   }
 
   update(state: HudState, camera: PerspectiveCamera): void {
-    const setting = state.mode === "manual" ? ` · set ${formatSpeed(state.setting)}` : "";
-    this.#speed.textContent = `${formatSpeed(state.speed)}${setting}`;
-    this.#mode.textContent = MODE_LABELS[state.mode] + (state.limited ? " · held back by gravity" : "");
+    if (state.warpPhase !== "idle") {
+      this.#speed.textContent = WARP_LABELS[state.warpPhase];
+    } else {
+      const setting = state.mode === "manual" ? ` · set ${formatSpeed(state.setting)}` : "";
+      this.#speed.textContent = `${formatSpeed(state.speed)}${setting}`;
+    }
+    const camLabel =
+      state.cameraMode === "orbit" && state.orbitLocked ? "Orbit (locked)" : CAMERA_LABELS[state.cameraMode];
+    const flags = [
+      REGIME_LABELS[state.regime],
+      MODE_LABELS[state.mode],
+      camLabel,
+      state.inEclipse ? "in eclipse" : "",
+      state.limited ? "held by gravity" : "",
+    ].filter((part) => part.length > 0);
+    this.#mode.textContent = flags.join(" · ");
+    this.#audio.textContent = state.muted ? "Muted" : "Sound";
+
     this.#nearest.textContent = state.nearest
       ? `Nearest: ${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
       : "";
@@ -86,11 +131,9 @@ export class Hud {
       const feel = hoverFeel(hole.radius, radii * hole.radius);
       const verdict = feel.stretch / STANDARD_GRAVITY > LETHAL_STRETCH ? ", enough to tear you apart" : "";
       this.#gravity.textContent =
-        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull ? " · pulling you in" : ""}
-` +
+        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull ? " · pulling you in" : ""}\n` +
         `Hovering here takes ${formatAcceleration(feel.gravity)} · ` +
-        `the tide stretches you ${formatAcceleration(feel.stretch)} head to foot${verdict}
-` +
+        `the tide stretches you ${formatAcceleration(feel.stretch)} head to foot${verdict}\n` +
         `Your clock runs at ${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}% of a distant one`;
     } else {
       this.#gravity.textContent = "";
