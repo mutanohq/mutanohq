@@ -1,6 +1,6 @@
 import type { Star } from "./bodies.ts";
 import type { Vec3 } from "./position.ts";
-import { between, createRandom, gaussian, hashInts, logBetween, poisson, type Random } from "./random.ts";
+import { between, createRandom, gaussian, hashInts, poisson, type Random } from "./random.ts";
 import { ASTRONOMICAL_UNIT, EARTH_RADIUS, JUPITER_RADIUS, SECONDS_PER_YEAR } from "./units.ts";
 
 export type PlanetType = "rocky" | "lava" | "ocean" | "ice" | "gas-giant" | "ice-giant";
@@ -215,17 +215,17 @@ function looksOf(random: Random, type: PlanetType): Looks {
   }
 }
 
-// The planets of `star`, innermost first. Depends only on the star, so a system is the same on every visit.
+// The planets of `star`, innermost first, spaced at playable system sightlines while keeping full planetary
+// radii. Depends only on the star, so a system is the same on every visit.
 export function planetarySystem(star: Star): Planet[] {
   const random = createRandom(hashInts([star.id, 3]));
   const count = planetCount(random, star);
   const planets: Planet[] = [];
-  let orbit = Math.max(
-    logBetween(random, 0.04, 0.4) * Math.sqrt(star.luminosity) * ASTRONOMICAL_UNIT,
-    star.radius * between(random, 3.5, 6),
-  );
+  const baseOrbit = Math.max(star.radius * 4, 2.2e9);
+  let orbit = Math.max(star.radius * between(random, 3.8, 5.5), 2.2e9);
   for (let i = 0; i < count; i++) {
-    const type = chooseType(random, orbit / ASTRONOMICAL_UNIT, star);
+    const virtualAu = (orbit / baseOrbit) ** 1.45 * 0.35 * Math.sqrt(star.luminosity);
+    const type = chooseType(random, virtualAu, star);
     const looks = looksOf(random, type);
     const isGiant = type === "gas-giant" || type === "ice-giant";
     planets.push({
@@ -236,7 +236,7 @@ export function planetarySystem(star: Star): Planet[] {
       type,
       radius: looks.radius,
       orbit,
-      period: orbitalPeriod(orbit, star.mass),
+      period: orbitalPeriod(orbit * 45, star.mass),
       phase: random() * 2 * Math.PI,
       inclination: gaussian(random) * 0.03,
       node: random() * 2 * Math.PI,
@@ -248,7 +248,7 @@ export function planetarySystem(star: Star): Planet[] {
       ring: random() < looks.ringChance ? { inner: between(random, 1.3, 1.6), outer: between(random, 2, 2.8) } : null,
       seed: hashInts([star.id, 4, i]),
     });
-    orbit *= logBetween(random, 1.4, 2.3);
+    orbit *= between(random, 1.45, 1.85);
   }
   return planets;
 }

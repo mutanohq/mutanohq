@@ -1,25 +1,41 @@
 import { describe, expect, it } from "vitest";
 
-import { NEBULA_POPULATION } from "./nebulae.ts";
-import { LIGHT_YEAR } from "./units.ts";
+import type { Star } from "./bodies.ts";
+import { NEBULA_MAX_RADIUS, NEBULA_MIN_RADIUS, nebulaDensityAt, systemNebulae } from "./nebulae.ts";
+import { SOLAR_RADIUS } from "./units.ts";
 
-describe("NEBULA_POPULATION", () => {
-  it("generates deterministic sparse nebulae in [2, 12] light-year radius", () => {
-    const a = NEBULA_POPULATION.generate(42, [0, 0, 0]);
-    const b = NEBULA_POPULATION.generate(42, [0, 0, 0]);
+const star: Star = {
+  kind: "star",
+  id: 101,
+  ly: [0.5, 0.5, 0.5],
+  luminosity: 1,
+  temperature: 5800,
+  radius: SOLAR_RADIUS,
+  mass: 1,
+  stage: "main-sequence",
+  color: [1, 0.96, 0.9],
+};
+
+describe("systemNebulae", () => {
+  it("generates deterministic system-scale volumetric nebulae within radius bounds", () => {
+    const a = systemNebulae(star, true);
+    const b = systemNebulae(star, true);
     expect(a).toEqual(b);
-
-    const found = [];
-    for (let x = -2; x <= 2; x++) {
-      for (let y = -2; y <= 2; y++) {
-        found.push(...NEBULA_POPULATION.generate(42, [x, y, 0]));
-      }
-    }
-    expect(found.length).toBeGreaterThan(0);
-    for (const nebula of found) {
+    expect(a.length).toBeGreaterThanOrEqual(1);
+    for (const nebula of a) {
       expect(nebula.kind).toBe("nebula");
-      expect(nebula.radius).toBeGreaterThanOrEqual(2 * LIGHT_YEAR);
-      expect(nebula.radius).toBeLessThanOrEqual(12 * LIGHT_YEAR);
+      expect(nebula.radius).toBeGreaterThanOrEqual(NEBULA_MIN_RADIUS);
+      expect(nebula.radius).toBeLessThanOrEqual(NEBULA_MAX_RADIUS);
     }
+  });
+});
+
+describe("nebulaDensityAt", () => {
+  it("is 1 at centre, smooth inside, and 0 outside radius", () => {
+    expect(nebulaDensityAt([0, 0, 0], 1e10)).toBe(1);
+    const mid = nebulaDensityAt([5e9, 0, 0], 1e10);
+    expect(mid).toBeCloseTo(0.5, 5);
+    expect(nebulaDensityAt([1e10, 0, 0], 1e10)).toBe(0);
+    expect(nebulaDensityAt([2e10, 0, 0], 1e10)).toBe(0);
   });
 });
