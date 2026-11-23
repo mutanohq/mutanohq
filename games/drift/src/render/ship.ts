@@ -28,18 +28,17 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import type { ShipLight } from "./ship-light.ts";
 
-// Where the chase camera sits, in metres behind and above the ship, placing the ship low-center
-// so the horizon ahead remains open.
-const CHASE_DISTANCE = 34;
-const CHASE_HEIGHT = 8.5;
+// Grounded chase camera distance: steady so loading near a planet never pushes the camera away.
+const CHASE_DISTANCE = 26;
+const CHASE_HEIGHT = 6.5;
 const CHASE_RATE = 4.5;
 const ORBIT_RATE = 10;
-const ORBIT_MIN_ZOOM = 0.5;
-const ORBIT_MAX_ZOOM = 6.5;
-const BASE_FOV = 68;
-const MIN_APPROACH_FOV = 48;
+const ORBIT_MIN_ZOOM = 0.55;
+const ORBIT_MAX_ZOOM = 5.5;
+const BASE_FOV = 66;
+const PULSE_FOV_BOOST = 12;
 const WARP_FOV_BOOST = 22;
-const FOV_RATE = 3.5;
+const FOV_RATE = 4;
 
 // How far the ship banks into a turn: radians of roll per radian per second of yaw, and the most.
 const BANK_PER_YAW = 0.55;
@@ -70,9 +69,9 @@ export interface ShipFrame {
   // From 0 (drifting) to 1 (pushing hardest).
   readonly thrust: number;
   readonly light: ShipLight | null;
-  // Largest body's angular radius on screen, in radians, for dynamic scale framing.
-  readonly maxAngularRadius: number;
-  // Interstellar warp stretch factor in [0, 1].
+  readonly boost: boolean;
+  readonly pulse: boolean;
+  // Interstellar hyperdrive stretch factor in [0, 1].
   readonly warpStretch: number;
   // Free-orbit / cockpit-look deltas in radians.
   readonly orbitYaw: number;
@@ -84,11 +83,6 @@ export interface ShipFrame {
 interface Glow {
   readonly material: MeshStandardMaterial;
   readonly base: number;
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }
 
 // A plain hull shown until the real model loads.
@@ -207,6 +201,7 @@ export class ShipView {
   readonly cameraRotation = new Quaternion();
   #mode: CameraMode = "chase";
   #fov = BASE_FOV;
+  #speedPullback = 0;
   readonly #craft = new Group();
   readonly #attitude = new Group();
   #model: Object3D;
@@ -366,9 +361,10 @@ export class ShipView {
     this.#orbitPitch += (this.#targetOrbitPitch - this.#orbitPitch) * orbitBlend;
     this.#orbitZoom += (this.#targetOrbitZoom - this.#orbitZoom) * orbitBlend;
 
-    // Dynamic approach framing: pull camera back and tighten FOV as colossal bodies fill the view.
-    const loom = smoothstep(0.08, 0.75, frame.maxAngularRadius);
-    const targetFov = BASE_FOV - (BASE_FOV - MIN_APPROACH_FOV) * loom + WARP_FOV_BOOST * frame.warpStretch;
+    // Steady camera distance with subtle speed pullback only under active Boost or Pulse/Warp.
+    const targetPullback = frame.pulse ? 9 : frame.boost ? 4 : 0;
+    this.#speedPullback += (targetPullback - this.#speedPullback) * (1 - Math.exp(-4 * dt));
+    const targetFov = BASE_FOV + (frame.pulse ? PULSE_FOV_BOOST : 0) + WARP_FOV_BOOST * frame.warpStretch;
     this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-FOV_RATE * dt));
 
     this.#chaseRotation.slerp(heading, 1 - Math.exp(-CHASE_RATE * dt));
@@ -385,11 +381,10 @@ export class ShipView {
     this.#craft.visible = true;
     this.#craft.quaternion.copy(heading);
 
-    const dynamicDistance = CHASE_DISTANCE * (1 + 1.65 * loom) * this.#orbitZoom;
-    // Center the ship vertically as the player orbits or zooms out to inspect it against a horizon.
+    const chaseDist = (CHASE_DISTANCE + this.#speedPullback) * this.#orbitZoom;
     const orbitWeight = clamp(Math.hypot(this.#orbitYaw, this.#orbitPitch) * 1.5 + Math.abs(this.#orbitZoom - 1), 1);
     const verticalOffset = CHASE_HEIGHT * (1 - 0.85 * orbitWeight);
-    this.#craft.position.set(0, -verticalOffset, -dynamicDistance).applyQuaternion(this.cameraRotation);
+    this.#craft.position.set(0, -verticalOffset, -chaseDist).applyQuaternion(this.cameraRotation);
 
     const light = frame.light;
     this.#sun.intensity = light && !light.broad ? SUN_INTENSITY * light.strength * light.eclipse : 0;

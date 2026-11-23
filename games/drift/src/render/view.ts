@@ -2,18 +2,20 @@ import type { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
 import { blackHoleDread } from "../flight/tides.ts";
 import type { BlackHole } from "../universe/bodies.ts";
+import type { Nebula } from "../universe/nebulae.ts";
 import { planetOffset } from "../universe/planets.ts";
 import { offsetTo, type Position, type Vec3 } from "../universe/position.ts";
 import { VISIBLE_FLUX } from "../universe/stars.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 import { SYSTEM_RANGE, type Universe } from "../universe/universe.ts";
 import { BlackHoleLens } from "./black-hole.ts";
-import { NebulaField } from "./nebulae.ts";
 import { PlanetBodies, type ResolvedPlanet } from "./planet/bodies.ts";
 import { LuminousPoints, pointEnergy } from "./points.ts";
 import type { ShipPlanetBody } from "./ship-light.ts";
 import { createSky } from "./sky.ts";
+import { SpaceDust } from "./space-dust.ts";
 import { type ResolvedStar, StarBodies } from "./star-bodies.ts";
+import { type NebulaOccluder, VolumetricNebulae } from "./volumetric-nebula.ts";
 import { WarpEffect } from "./warp-effect.ts";
 
 // Enough for every star in reach, with room for clusters.
@@ -40,13 +42,16 @@ export interface DrawOptions {
   readonly camera: PerspectiveCamera;
   readonly universe: Universe;
   readonly position: Position;
+  readonly velocity: Vec3;
+  readonly dt: number;
   // The universe clock, in seconds, that moves planets along their orbits.
   readonly time: number;
   // Seconds since the session started, for animation.
   readonly clock: number;
   // The angle one pixel spans, in radians.
   readonly pixelAngle: number;
-  // Interstellar warp stretch [0, 1] and travel direction.
+  readonly pulse?: boolean;
+  // Interstellar hyperdrive stretch [0, 1] and travel direction.
   readonly warpStretch?: number;
   readonly warpDirection?: Vec3 | null;
 }
@@ -57,6 +62,7 @@ export interface ViewFrame {
   readonly maxAngularRadius: number;
   // Local planetary bodies used for ship eclipse occlusion and planet-shine bounce light.
   readonly systemPlanets: readonly ShipPlanetBody[];
+  readonly nebulaDensity: number;
 }
 
 // Everything drawn in the scene around the camera, which stays at the origin while the universe is placed
@@ -67,19 +73,22 @@ export class SpaceView {
   readonly #points = new LuminousPoints(POINT_CAPACITY);
   readonly #stars = new StarBodies(STAR_SLOTS);
   readonly #planets = new PlanetBodies(PLANET_SLOTS);
-  readonly #nebulae = new NebulaField();
+  readonly #nebulae = new VolumetricNebulae();
+  readonly #dust: SpaceDust;
   readonly #warp: WarpEffect;
 
   constructor(scene: Scene, seed: number, near: number, far: number) {
     this.scene = scene;
     this.lens = new BlackHoleLens(near, far);
+    this.#dust = new SpaceDust(seed);
     this.#warp = new WarpEffect(seed);
     scene.add(
       createSky(seed),
-      this.#nebulae.object,
       this.#points.object,
       this.#stars.object,
       this.#planets.object,
+      this.#nebulae.object,
+      this.#dust.object,
       this.#warp.object,
     );
   }
@@ -88,7 +97,7 @@ export class SpaceView {
     this.#points.setPixelRatio(ratio);
   }
 
-  // Lays the scene out for one frame. Returns the drawn black hole, largest angular radius, and local planets.
+  // Lays the scene out for one frame. Returns the drawn black hole, angular size, planets, and nebula density.
   draw(options: DrawOptions): ViewFrame {
     const { universe, position, time, pixelAngle } = options;
     const stretch = options.warpStretch ?? 0;
@@ -96,7 +105,6 @@ export class SpaceView {
     points.setDimFactor(Math.max(0, 1 - stretch * 2.8));
     points.begin();
     this.#warp.update(stretch, options.warpDirection ?? null, options.clock);
-    this.#nebulae.update(universe.nebulae, position, options.clock);
 
     let maxAngularRadius = 0;
     const resolvedStars: (ResolvedStar & { pixels: number })[] = [];
@@ -121,7 +129,16 @@ export class SpaceView {
 
     const resolvedPlanets: ResolvedPlanet[] = [];
     const systemPlanets: ShipPlanetBody[] = [];
+    const systemNebulae: { readonly nebula: Nebula; readonly offset: Vec3 }[] = [];
+    let primarySunDir: Vec3 = [1, 0, 0];
+    let nearestStarDist = Infinity;
+
     for (const { star, offset: starOffset } of systems) {
+      const starDist = Math.hypot(starOffset[0], starOffset[1], starOffset[2]);
+      if (starDist > 0 && starDist < nearestStarDist) {
+        nearestStarDist = starDist;
+        primarySunDir = normalized(starOffset);
+      }
       for (const planet of universe.planetsOf(star)) {
         const orbit = planetOffset(planet, time);
         const offset: Vec3 = [starOffset[0] + orbit[0], starOffset[1] + orbit[1], starOffset[2] + orbit[2]];
@@ -137,7 +154,6 @@ export class SpaceView {
         const color: Vec3 = [tone[0] * star.color[0], tone[1] * star.color[1], tone[2] * star.color[2]];
         systemPlanets.push({ offset, radius: planet.radius, color, starDirection: light });
 
-        // Reflected starlight, smoothly faded at the outer system range boundary so planets never pop in.
         const toShip = normalized([-offset[0], -offset[1], -offset[2]]);
         const phase = (1 + light[0] * toShip[0] + light[1] * toShip[1] + light[2] * toShip[2]) / 2;
         const reflected = (star.luminosity * planet.albedo * planet.radius ** 2) / (4 * planet.orbit ** 2);
@@ -146,6 +162,16 @@ export class SpaceView {
         const flux = (reflected * phase * rangeFade) / (distanceLy * distanceLy) / VISIBLE_FLUX;
         const share = 1 - smoothstep(POINT_FADE_START, POINT_GONE_PIXELS, pixels);
         points.add(offset[0], offset[1], offset[2], color, pointEnergy(flux) * share);
+      }
+      for (const nebula of universe.nebulaeOf(star)) {
+        systemNebulae.push({
+          nebula,
+          offset: [
+            starOffset[0] + nebula.localOffset[0],
+            starOffset[1] + nebula.localOffset[1],
+            starOffset[2] + nebula.localOffset[2],
+          ],
+        });
       }
     }
 
@@ -174,8 +200,24 @@ export class SpaceView {
     points.end();
 
     const byPixels = (a: { pixels: number }, b: { pixels: number }): number => b.pixels - a.pixels;
-    this.#stars.update(resolvedStars.sort(byPixels), options.clock);
-    this.#planets.update(resolvedPlanets.sort(byPixels), time, options.clock);
+    const topStars = resolvedStars.sort(byPixels);
+    const topPlanets = resolvedPlanets.sort(byPixels);
+    this.#stars.update(topStars, options.clock);
+    this.#planets.update(topPlanets, time, options.clock);
+
+    const occluders: NebulaOccluder[] = [
+      ...topPlanets.slice(0, 4).map((p) => ({ offset: p.offset, radius: p.planet.radius })),
+      ...topStars.slice(0, 2).map((s) => ({ offset: s.offset, radius: s.star.radius })),
+    ];
+    const nebulaState = this.#nebulae.update(
+      systemNebulae,
+      occluders,
+      options.camera,
+      primarySunDir,
+      position,
+      options.clock,
+    );
+    this.#dust.update(options.velocity, options.pulse ?? false, nebulaState.density, nebulaState.color, options.dt);
 
     const dread = blackHoleDread(nearestRadii);
     const drawnHole = this.lens.update({
@@ -187,6 +229,11 @@ export class SpaceView {
       clock: options.clock,
       dread,
     });
-    return { hole: drawnHole, maxAngularRadius, systemPlanets };
+    return {
+      hole: drawnHole,
+      maxAngularRadius,
+      systemPlanets,
+      nebulaDensity: nebulaState.density,
+    };
   }
 }
