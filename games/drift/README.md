@@ -16,26 +16,26 @@ In development, `?place=` starts the ship next to something to look at, for chec
 
 ## Controls
 
-| Input              | Action                                        |
-| ------------------ | --------------------------------------------- |
-| Left click         | Steer with the mouse (Esc lets go)            |
-| Right drag / O     | Free-orbit camera around the ship             |
-| R                  | Re-center camera behind the ship              |
-| Arrows             | Turn                                          |
-| Q / E              | Roll                                          |
-| W / S, mouse wheel | Faster or slower (wheel zooms while orbiting) |
-| Tab                | Switch Orbital / System Cruise regime         |
-| J                  | Engage Interstellar Warp to distant target    |
-| X                  | Stop                                          |
-| T                  | Target what is in the middle of the view      |
-| B                  | Target the nearest black hole                 |
-| F                  | Fly to the target                             |
-| G                  | Toggle black-hole gravity pull                |
-| C                  | Wander on its own (the game starts this way)  |
-| V                  | Switch between the chase view and the cockpit |
-| M                  | Mute or unmute procedural soundscape          |
-| H                  | Hide the instruments                          |
-| ?                  | Show the controls                             |
+| Input              | Action                                                   |
+| ------------------ | -------------------------------------------------------- |
+| Left click         | Steer with the mouse (Esc lets go)                       |
+| Right drag / O     | Free-orbit camera around the ship                        |
+| R                  | Re-center camera behind the ship                         |
+| Arrows             | Turn                                                     |
+| Q / E              | Roll                                                     |
+| W / S, mouse wheel | Faster or slower (wheel zooms while orbiting)            |
+| Tab                | Switch Orbital (local) / System Cruise (AU speeds)       |
+| J                  | Jump directly via Interstellar Warp to distant target    |
+| X                  | Stop                                                     |
+| T                  | Target what is in your crosshair                         |
+| B                  | Target the nearest black hole                            |
+| F                  | Fly to your selected target (auto-warps if interstellar) |
+| G                  | Toggle black-hole gravity pull                           |
+| C                  | Start or stop Auto-Tour (picks sights on its own)        |
+| V                  | Switch between the chase view and the cockpit            |
+| M                  | Mute or unmute procedural soundscape                     |
+| H                  | Hide the instruments                                     |
+| ?                  | Show the controls                                        |
 
 Any steering takes the ship back from the autopilot.
 

@@ -22,7 +22,6 @@ import {
   CRUISE_DEFAULT,
   type ManualRegime,
   nextManualRegime,
-  ORBITAL_DEFAULT,
   ORBITAL_MIN,
   regimeForSpeed,
   stepThrottle,
@@ -30,7 +29,7 @@ import {
 } from "./flight/regimes.ts";
 import { moveShip, type Ship } from "./flight/ship.ts";
 import { stepSteering, ZERO_ANGULAR_VELOCITY } from "./flight/steering.ts";
-import { bodiesInSight, carriage, nearestToAim, obstaclesAround } from "./flight/surroundings.ts";
+import { bodiesInSight, carriage, obstaclesAround, targetAtAim } from "./flight/surroundings.ts";
 import { blackHoleDread, pullOf } from "./flight/tides.ts";
 import { MIN_WARP_DISTANCE, WarpDrive } from "./flight/warp.ts";
 import { Hud, type Mode } from "./hud.ts";
@@ -41,6 +40,7 @@ import { SpaceView } from "./render/view.ts";
 import { parseSeed, randomSeed } from "./seed.ts";
 import type { BlackHole, Star } from "./universe/bodies.ts";
 import type { Body } from "./universe/describe.ts";
+import { planetOffset } from "./universe/planets.ts";
 import { offsetTo, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import { createRandom } from "./universe/random.ts";
 import { ASTRONOMICAL_UNIT, LIGHT_YEAR } from "./universe/units.ts";
@@ -52,16 +52,16 @@ const FAR = 1e27;
 const MAX_PIXEL_RATIO = 2;
 // The longest a frame may advance the simulation, in seconds, so a stalled tab does not leap ahead.
 const MAX_FRAME = 0.1;
-// Radians, the cone T looks in for a target.
+// Radians, the cone T looks in for a target when not directly over a body's disk.
 const AIM_CONE = 0.2;
-// Seconds wander mode stays at a sight before moving on, and how often the nearest body is looked up.
+// Seconds auto-tour stays at a sight before moving on, and how often the nearest body is looked up.
 const LINGER = 45;
 const SURVEY_INTERVAL = 0.25;
 // Rate per second the autopilot turns the view toward its course.
 const AUTOPILOT_TURN = 1.6;
 // Camera shake near a black hole scales strongly with proximity dread.
 const MAX_SHAKE_ANGLE = 0.018;
-const HINT_SECONDS = 12;
+const HINT_SECONDS = 16;
 
 // A random seed per visit, unless the link names one; the address then names it, so a reload or a shared
 // link opens the same universe.
@@ -73,8 +73,13 @@ function chooseSeed(): number {
   return seed;
 }
 
-// Starts above the planetary system of a star near the origin, looking at the star.
-function startingPoint(universe: Universe): { ship: Ship; facing: Vec3 } {
+function normalized(vector: Vec3): Vec3 {
+  const length = Math.hypot(vector[0], vector[1], vector[2]);
+  return length === 0 ? [0, 0, -1] : [vector[0] / length, vector[1] / length, vector[2] / length];
+}
+
+// Starts in mid-orbit above a dramatic world of a nearby star, looking across its lit limb.
+function startingPoint(universe: Universe, time: number): { ship: Ship; facing: Vec3 } {
   const origin = positionAt([0.5, 0.5, 0.5]);
   universe.update(origin);
   const byDistance = (star: Star): number => Math.hypot(...offsetTo(origin, star.ly));
@@ -84,9 +89,21 @@ function startingPoint(universe: Universe): { ship: Ship; facing: Vec3 } {
     return { ship: { position: origin, velocity: [0, 0, 0] }, facing: [0, 0, -1] };
   }
   const planets = universe.planetsOf(home);
-  const outermost = planets.at(-1)?.orbit ?? 10 * ASTRONOMICAL_UNIT;
+  const featured =
+    planets.find((planet) => planet.ring !== null) ??
+    planets.find((planet) => planet.type === "ocean" || planet.type === "rocky") ??
+    planets[0];
+  if (featured) {
+    const orbit = planetOffset(featured, time);
+    const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
+    const direction = normalized([toStar[0] + 0.65, toStar[1] + 0.32, toStar[2] + 0.45]);
+    const distance = (featured.ring ? 1.8 * featured.ring.outer : 3.2) * featured.radius;
+    const centre = translate(positionAt(home.ly), orbit);
+    const position = translate(centre, [direction[0] * distance, direction[1] * distance, direction[2] * distance]);
+    return { ship: { position, velocity: [0, 0, 0] }, facing: [-direction[0], -direction[1], -direction[2]] };
+  }
   const direction: Vec3 = [0.36, 0.48, 0.8];
-  const distance = 1.6 * outermost;
+  const distance = 12 * ASTRONOMICAL_UNIT;
   const position = translate(positionAt(home.ly), [
     direction[0] * distance,
     direction[1] * distance,
@@ -110,12 +127,15 @@ function main(): void {
   const seed = chooseSeed();
   const universe = new Universe(seed);
   const wanderRandom = createRandom(seed ^ 0x5eed);
-  const home = startingPoint(universe);
+  const startTime = now();
+  const home = startingPoint(universe, startTime);
   const placed = import.meta.env.DEV
-    ? devPlacement(universe, home.ship.position, now(), new URL(window.location.href).searchParams.get("place"))
+    ? devPlacement(universe, home.ship.position, startTime, new URL(window.location.href).searchParams.get("place"))
     : null;
   const start = placed ?? home;
   const ship = start.ship;
+  // Ensure the star fields around the placed/starting coordinate are loaded before frame 1.
+  universe.update(ship.position);
 
   const renderer = new WebGLRenderer({ canvas, logarithmicDepthBuffer: true, powerPreference: "high-performance" });
   renderer.toneMapping = ACESFilmicToneMapping;
@@ -124,9 +144,9 @@ function main(): void {
   const scene = new Scene();
   const view = new SpaceView(scene, seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
-  // Tight HDR bloom keeps pinpoint stars crisp while flaring blazing suns and black-hole photon rings.
-  const starBloom = { strength: 0.38, radius: 0.3, threshold: 1.35 };
-  const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.15 };
+  // High threshold keeps 99% of stars razor-sharp pinpoints while flaring blazing suns and photon rings.
+  const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
+  const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.2 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
@@ -165,14 +185,16 @@ function main(): void {
   const soundscape = new Soundscape();
   const warp = new WarpDrive();
 
-  let mode: Mode = placed ? "manual" : "wander";
-  let manualRegime: ManualRegime = placed ? "orbital" : "cruise";
+  // Always start in Manual Orbital mode right at the starting vantage point rather than auto-warping away.
+  let mode: Mode = "manual";
+  let manualRegime: ManualRegime = "orbital";
   let pull = true;
-  let setting = placed ? 0 : ORBITAL_DEFAULT;
+  let setting = 0;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
   let angularSpeed = 0;
   let target: Body | null = null;
   let arrivedFor = 0;
+  let arrived = false;
   const visited = new Set<number>();
   let nearest: { body: Body; distance: number } | null = null;
   let nearestHole: { body: BlackHole; radii: number } | null = null;
@@ -182,7 +204,7 @@ function main(): void {
   let sinceSurvey = Infinity;
   let clock = 0;
   let last = performance.now();
-  let lastTime = now();
+  let lastTime = startTime;
   const dev = { paused: false };
   const orientation = camera.quaternion.clone();
   const turn = new Quaternion();
@@ -212,6 +234,7 @@ function main(): void {
       visited.add(target.id);
     }
     arrivedFor = 0;
+    arrived = false;
   };
 
   const tryEngageWarp = (time: number): boolean => {
@@ -226,7 +249,8 @@ function main(): void {
       switch (action) {
         case "target": {
           const sightings = bodiesInSight(universe, ship.position, time, pixelAngle());
-          target = nearestToAim(sightings, forward(), AIM_CONE)?.body ?? target;
+          target = targetAtAim(sightings, forward(), AIM_CONE)?.body ?? target;
+          arrived = false;
           break;
         }
         case "target-black-hole": {
@@ -236,11 +260,13 @@ function main(): void {
           }));
           holes.sort((a, b) => a.distance - b.distance);
           target = holes[0]?.hole ?? target;
+          arrived = false;
           break;
         }
         case "fly":
           if (target) {
             mode = "autopilot";
+            arrived = false;
           }
           break;
         case "warp":
@@ -248,11 +274,13 @@ function main(): void {
             warp.cancel();
           } else if (tryEngageWarp(time)) {
             mode = "autopilot";
+            arrived = false;
           }
           break;
         case "wander":
           warp.cancel();
           mode = mode === "wander" ? "manual" : "wander";
+          arrived = false;
           if (mode === "wander") {
             pickWanderTarget();
           }
@@ -261,13 +289,11 @@ function main(): void {
           warp.cancel();
           mode = "manual";
           setting = 0;
+          arrived = false;
           break;
         case "toggle-regime":
           manualRegime = nextManualRegime(manualRegime);
-          setting =
-            manualRegime === "cruise"
-              ? Math.max(setting, CRUISE_DEFAULT * 0.05)
-              : clampSpeedForRegime(setting, "orbital");
+          setting = manualRegime === "cruise" ? CRUISE_DEFAULT : clampSpeedForRegime(setting, "orbital");
           break;
         case "toggle-orbit": {
           const nextLock = !input.isOrbitLocked;
@@ -338,10 +364,13 @@ function main(): void {
     if (steering.touched && mode !== "manual") {
       warp.cancel();
       mode = "manual";
+      arrived = false;
       const currentSpeed = Math.hypot(...ship.velocity);
-      setting = Math.max(ORBITAL_MIN, currentSpeed);
+      setting = currentSpeed > ORBITAL_MIN ? currentSpeed : 0;
       manualRegime = regimeForSpeed(setting);
-      setting = clampSpeedForRegime(setting, manualRegime);
+      if (setting > 0) {
+        setting = clampSpeedForRegime(setting, manualRegime);
+      }
     }
 
     if (mode === "manual" && !warp.active) {
@@ -389,6 +418,7 @@ function main(): void {
     let limit = Infinity;
 
     if (warpStep.active) {
+      arrived = false;
       if (warpStep.look) {
         upVector.set(0, 1, 0).applyQuaternion(orientation);
         orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
@@ -397,12 +427,13 @@ function main(): void {
         ship.position = warpStep.position;
         ship.velocity = [0, 0, 0];
       }
-      intent = { direction: forward(), speed: warpStep.phase === "exit" ? CRUISE_DEFAULT * 0.01 : 0 };
+      intent = { direction: forward(), speed: warpStep.phase === "exit" ? CRUISE_DEFAULT * 0.002 : 0 };
       if (warpStep.phase === "exit") {
         manualRegime = "orbital";
-        setting = ORBITAL_DEFAULT;
+        setting = 0;
       }
     } else {
+      arrived = false;
       if (mode !== "manual" && target) {
         const offset = offsetOf(target, ship.position, time);
         const course = courseTo(offset, viewingDistance(target), forward());
@@ -410,6 +441,7 @@ function main(): void {
         orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
         intent = { direction: course.direction, speed: course.speed };
         manualRegime = regimeForSpeed(course.speed);
+        arrived = course.arrived;
         if (mode === "wander" && course.arrived) {
           arrivedFor += dt;
           if (arrivedFor > LINGER) {
@@ -501,19 +533,32 @@ function main(): void {
       inEclipse,
     });
 
+    const targetOffset = target ? offsetOf(target, ship.position, time) : null;
+    const targetDistance = targetOffset ? Math.hypot(...targetOffset) : 0;
+    const closingSpeed =
+      targetOffset && targetDistance > 0
+        ? (ship.velocity[0] * targetOffset[0] +
+            ship.velocity[1] * targetOffset[1] +
+            ship.velocity[2] * targetOffset[2]) /
+          targetDistance
+        : 0;
+
     hud.update(
       {
         speed,
         setting,
         limited: limit < intent.speed * 0.99,
         mode,
+        arrived,
+        closingSpeed,
+        interstellarTarget: targetDistance >= MIN_WARP_DISTANCE,
         regime: activeRegime,
         cameraMode: shipView.mode,
         orbitLocked: input.isOrbitLocked,
         inEclipse,
         muted: soundscape.isMuted,
         warpPhase: warpStep.phase,
-        target: target ? { body: target, offset: offsetOf(target, ship.position, time) } : null,
+        target: target && targetOffset ? { body: target, offset: targetOffset } : null,
         nearest: nearest && nearest.distance < LIGHT_YEAR * 1e4 ? nearest : null,
         blackHole: hole,
         pull,

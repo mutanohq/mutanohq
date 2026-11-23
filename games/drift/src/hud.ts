@@ -14,8 +14,8 @@ export type Mode = "manual" | "autopilot" | "wander";
 
 const MODE_LABELS: Readonly<Record<Mode, string>> = {
   manual: "Manual",
-  autopilot: "Autopilot",
-  wander: "Wandering",
+  autopilot: "Fly to Target",
+  wander: "Auto-Tour",
 };
 
 const REGIME_LABELS: Readonly<Record<TravelRegime, string>> = {
@@ -49,6 +49,9 @@ export interface HudState {
   readonly setting: number;
   readonly limited: boolean;
   readonly mode: Mode;
+  readonly arrived: boolean;
+  readonly closingSpeed: number;
+  readonly interstellarTarget: boolean;
   readonly regime: TravelRegime;
   readonly cameraMode: CameraMode;
   readonly orbitLocked: boolean;
@@ -68,6 +71,24 @@ function element(id: string): HTMLElement {
     throw new Error(`The page is missing the #${id} element.`);
   }
   return found;
+}
+
+function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return "";
+  }
+  if (seconds < 60) {
+    return `${Math.max(1, Math.round(seconds))}s`;
+  }
+  if (seconds < 3600) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.round(seconds % 60);
+    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  }
+  if (seconds < 86_400) {
+    return `${(seconds / 3600).toFixed(1)}h`;
+  }
+  return `${Math.round(seconds / 86_400)}d`;
 }
 
 // The instruments drawn over the view. Every text goes in through textContent.
@@ -111,9 +132,13 @@ export class Hud {
     }
     const camLabel =
       state.cameraMode === "orbit" && state.orbitLocked ? "Orbit (locked)" : CAMERA_LABELS[state.cameraMode];
+    const modeLabel =
+      state.mode === "autopilot" && state.arrived && state.target
+        ? `Orbiting ${nameOf(state.target.body)}`
+        : MODE_LABELS[state.mode];
     const flags = [
       REGIME_LABELS[state.regime],
-      MODE_LABELS[state.mode],
+      modeLabel,
       camLabel,
       state.inEclipse ? "in eclipse" : "",
       state.limited ? "held by gravity" : "",
@@ -138,17 +163,28 @@ export class Hud {
     } else {
       this.#gravity.textContent = "";
     }
-    this.#updateTarget(state.target, camera);
+    this.#updateTarget(state, camera);
   }
 
-  #updateTarget(target: HudState["target"], camera: PerspectiveCamera): void {
+  #updateTarget(state: HudState, camera: PerspectiveCamera): void {
+    const target = state.target;
     this.#marker.classList.toggle("shown", target !== null);
     if (!target) {
       return;
     }
+    const distance = Math.hypot(...target.offset);
+    let suffix = "";
+    if (state.interstellarTarget && state.mode === "manual" && state.warpPhase === "idle") {
+      suffix = " · press J to warp";
+    } else if (state.closingSpeed > 10 && !state.arrived) {
+      const eta = formatEta(distance / state.closingSpeed);
+      if (eta) {
+        suffix = ` · ETA ${eta}`;
+      }
+    }
     this.#targetName.textContent = nameOf(target.body);
     this.#targetKind.textContent = describe(target.body);
-    this.#targetDistance.textContent = formatDistance(Math.hypot(...target.offset));
+    this.#targetDistance.textContent = `${formatDistance(distance)}${suffix}`;
 
     const width = window.innerWidth;
     const height = window.innerHeight;
