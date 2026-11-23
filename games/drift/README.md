@@ -31,6 +31,9 @@ In development, `?place=` starts the ship next to something to look at, for chec
 | T                  | Target what is in your crosshair                         |
 | B                  | Target the nearest black hole                            |
 | F                  | Fly to your selected target (auto-jumps if interstellar) |
+| N                  | Open 3D Star Map & current system schematic              |
+| K                  | Open Discovery Codex & Milestones                        |
+| P / Esc            | Open Flight Menu & Settings                              |
 | G                  | Toggle black-hole gravity pull                           |
 | C                  | Start or stop Auto-Tour (picks sights on its own)        |
 | V                  | Switch between the chase view and the cockpit            |

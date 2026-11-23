@@ -114,12 +114,12 @@ export class WarpDrive {
     }
   }
 
-  step(dt: number, currentPosition: Position): WarpStep {
+  step(dt: number, currentPosition: Position, speedMultiplier = 1): WarpStep {
     const s = this.#state;
     if (!s) {
       return { phase: "idle", active: false, position: null, look: null, progress: 0, stretch: 0, finished: false };
     }
-    s.elapsed += dt;
+    s.elapsed += dt * Math.max(0.5, speedMultiplier);
 
     if (s.phase === "charge") {
       if (s.elapsed >= CHARGE_SECONDS) {

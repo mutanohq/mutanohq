@@ -29,45 +29,55 @@ import {
 } from "./flight/surroundings.ts";
 import { blackHoleDread, PULL_CUTOFF_RADII, pullOf } from "./flight/tides.ts";
 import { MIN_WARP_DISTANCE, WarpDrive } from "./flight/warp.ts";
+import { type CodexEntry, extractCodexEntry } from "./game/codex.ts";
+import { evaluateMilestones, type UpgradeBonuses } from "./game/milestones.ts";
+import { Scanner, type ScanState } from "./game/scanner.ts";
+import {
+  createWorld,
+  deleteWorld,
+  findWorldBySeed,
+  loadSettings,
+  loadWorlds,
+  mostRecentWorld,
+  renameWorld,
+  saveSettings,
+  type Settings,
+  upsertWorld,
+  type WorldSave,
+} from "./game/storage.ts";
 import { Hud, type Mode } from "./hud.ts";
 import { Input } from "./input.ts";
 import { lightOnShip, type ShipLight, type ShipPlanetBody } from "./render/ship-light.ts";
 import { ShipView } from "./render/ship.ts";
 import { SpaceView } from "./render/view.ts";
 import { parseSeed, randomSeed } from "./seed.ts";
+import { Overlays } from "./ui/overlays.ts";
 import type { BlackHole, Star } from "./universe/bodies.ts";
 import type { Body } from "./universe/describe.ts";
 import { planetOffset } from "./universe/planets.ts";
 import { offsetTo, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import { createRandom } from "./universe/random.ts";
+import type { UniverseSource } from "./universe/source.ts";
 import { LIGHT_YEAR } from "./universe/units.ts";
 import { Universe } from "./universe/universe.ts";
 
-const FIELD_OF_VIEW = 66;
 const NEAR = 1;
 const FAR = 1e27;
-const MAX_PIXEL_RATIO = 2;
-// The longest a frame may advance the simulation, in seconds, so a stalled tab does not leap ahead.
 const MAX_FRAME = 0.1;
-// Radians, the cone T looks in for a target when not directly over a body's disk.
 const AIM_CONE = 0.2;
-// Seconds auto-tour stays at a sight before moving on, and how often the nearest body is looked up.
 const LINGER = 45;
 const SURVEY_INTERVAL = 0.25;
-// Rate per second the autopilot turns the view toward its course.
 const AUTOPILOT_TURN = 1.6;
-// Camera shake near a black hole scales strongly with proximity dread.
 const MAX_SHAKE_ANGLE = 0.018;
 const HINT_SECONDS = 16;
+const AUTOSAVE_INTERVAL = 5;
+const SCAN_COSINE_LIMIT = Math.cos(0.42);
+const IDLE_SCAN: ScanState = { status: "idle", progress: 0, range: 0, justCompleted: false };
 
-// A random seed per visit, unless the link names one; the address then names it, so a reload or a shared
-// link opens the same universe.
-function chooseSeed(): number {
+function setUrlSeed(seed: number): void {
   const url = new URL(window.location.href);
-  const seed = parseSeed(url.searchParams.get("seed")) ?? randomSeed(Math.random);
   url.searchParams.set("seed", String(seed));
   window.history.replaceState(null, "", url);
-  return seed;
 }
 
 function normalized(vector: Vec3): Vec3 {
@@ -91,9 +101,7 @@ function terminatorDirection(toStar: Vec3): Vec3 {
   ]);
 }
 
-// Starts in mid-orbit above a featured world of a nearby star that also holds a volumetric nebula,
-// looking across its lit limb with zero backward push.
-function startingPoint(universe: Universe, time: number): { ship: Ship; facing: Vec3 } {
+function startingPoint(universe: UniverseSource, time: number): { ship: Ship; facing: Vec3 } {
   const origin = positionAt([0.5, 0.5, 0.5]);
   universe.update(origin);
   const byDistance = (star: Star): number => Math.hypot(...offsetTo(origin, star.ly));
@@ -134,35 +142,71 @@ function lookRotation(look: Vec3, up: Vector3): Quaternion {
 
 const now = (): number => Date.now() / 1000;
 
+function qualityPixelRatio(settings: Settings): number {
+  const dpr = window.devicePixelRatio || 1;
+  switch (settings.quality) {
+    case "low":
+      return Math.min(dpr, 1);
+    case "medium":
+      return Math.min(dpr, 1.5);
+    case "high":
+      return Math.min(dpr, 2);
+  }
+}
+
 function main(): void {
   const canvas = document.getElementById("view");
   if (!(canvas instanceof HTMLCanvasElement)) {
     throw new Error("The page is missing the #view canvas.");
   }
-  const seed = chooseSeed();
-  const universe = new Universe(seed);
-  const wanderRandom = createRandom(seed ^ 0x5eed);
+
+  let settings = loadSettings();
+  let worlds = loadWorlds();
+  const url = new URL(window.location.href);
+  const urlSeed = parseSeed(url.searchParams.get("seed"));
+  const placeQuery = import.meta.env.DEV ? url.searchParams.get("place") : null;
+
+  let currentWorld: WorldSave;
+  if (urlSeed !== null) {
+    currentWorld = findWorldBySeed(worlds, urlSeed) ?? createWorld({ seed: urlSeed });
+  } else {
+    currentWorld = mostRecentWorld(worlds) ?? createWorld({ seed: randomSeed(Math.random) });
+  }
+  worlds = upsertWorld(worlds, currentWorld);
+  setUrlSeed(currentWorld.seed);
+
+  let universe: UniverseSource = new Universe(currentWorld.seed);
+  let wanderRandom = createRandom(currentWorld.seed ^ 0x5eed);
   const startTime = now();
+
   const home = startingPoint(universe, startTime);
-  const placed = import.meta.env.DEV
-    ? devPlacement(universe, home.ship.position, startTime, new URL(window.location.href).searchParams.get("place"))
-    : null;
-  const start = placed ?? home;
-  const ship = start.ship;
+  const placed = placeQuery ? devPlacement(universe, home.ship.position, startTime, placeQuery) : null;
+  const initialStart = placed
+    ? placed
+    : currentWorld.shipPosition
+      ? { ship: { position: currentWorld.shipPosition, velocity: [0, 0, 0] as Vec3 }, facing: home.facing }
+      : home;
+  const ship: Ship = { position: initialStart.ship.position, velocity: [...initialStart.ship.velocity] };
   universe.update(ship.position);
 
   const renderer = new WebGLRenderer({ canvas, logarithmicDepthBuffer: true, powerPreference: "high-performance" });
   renderer.toneMapping = ACESFilmicToneMapping;
-  const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, NEAR, FAR);
-  camera.quaternion.copy(lookRotation(start.facing, new Vector3(0, 1, 0)));
+  const camera = new PerspectiveCamera(settings.fov, 1, NEAR, FAR);
+  if (!placed && currentWorld.shipOrientation) {
+    camera.quaternion.set(...currentWorld.shipOrientation);
+  } else {
+    camera.quaternion.copy(lookRotation(initialStart.facing, new Vector3(0, 1, 0)));
+  }
+
   const scene = new Scene();
-  const view = new SpaceView(scene, seed, NEAR, FAR);
+  const view = new SpaceView(scene, currentWorld.seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
   const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
   const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.2 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
+
   const shipView = new ShipView();
   void (async () => {
     try {
@@ -179,7 +223,7 @@ function main(): void {
   composer.addPass(new OutputPass());
 
   const resize = (): void => {
-    const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
+    const ratio = qualityPixelRatio(settings);
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     composer.setPixelRatio(ratio);
@@ -192,26 +236,29 @@ function main(): void {
   resize();
 
   const input = new Input(canvas);
-  const hud = new Hud(seed);
+  const hud = new Hud(currentWorld.seed);
+  hud.setSeed(currentWorld.seed, currentWorld.name);
   const soundscape = new Soundscape();
   const warp = new WarpDrive();
+  const scanner = new Scanner();
 
   let mode: Mode = "manual";
   let manualGear: ManualGear = "normal";
   let throttle = 0;
-  let pull = true;
+  let hudHidden = false;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
   let angularSpeed = 0;
   let target: Body | null = null;
   let arrivedFor = 0;
   let arrived = false;
-  const visited = new Set<number>();
+  let visited = new Set<number>(currentWorld.visitedStarIds);
   let nearest: { body: Body; distance: number } | null = null;
   let nearestHole: { body: BlackHole; radii: number } | null = null;
   let systemPlanets: readonly ShipPlanetBody[] = [];
   let maxAngularRadius = 0;
   let light: ShipLight | null = null;
   let sinceSurvey = Infinity;
+  let sinceAutosave = 0;
   let clock = 0;
   let last = performance.now();
   let lastTime = startTime;
@@ -222,6 +269,42 @@ function main(): void {
   const forwardVector = new Vector3();
   const upVector = new Vector3();
 
+  let scannedIds = new Set<number>(currentWorld.entries.map((e) => e.id));
+  let bonuses: UpgradeBonuses = evaluateMilestones(currentWorld.entries).bonuses;
+  let unlockedMilestones = new Set<string>();
+  let lastScanState: ScanState = IDLE_SCAN;
+
+  const refreshProgression = (): void => {
+    scannedIds = new Set(currentWorld.entries.map((e) => e.id));
+    const evaluation = evaluateMilestones(currentWorld.entries);
+    bonuses = evaluation.bonuses;
+    unlockedMilestones = new Set(evaluation.milestones.filter((m) => m.unlocked).map((m) => m.id));
+    shipView.setMaxOrbitZoom(bonuses.orbitMaxZoom);
+  };
+  refreshProgression();
+
+  const persistCurrentWorld = (): void => {
+    currentWorld = {
+      ...currentWorld,
+      updatedAt: Date.now(),
+      shipPosition: ship.position,
+      shipOrientation: [orientation.x, orientation.y, orientation.z, orientation.w],
+      visitedStarIds: [...visited],
+    };
+    worlds = upsertWorld(worlds, currentWorld);
+  };
+
+  const applySettings = (next: Settings): void => {
+    settings = saveSettings(next);
+    shipView.setBaseFov(settings.fov);
+    input.setSensitivity(settings.mouseSensitivity);
+    input.setInvertY(settings.invertY);
+    soundscape.setMasterVolume(settings.masterVolume);
+    bloom.enabled = settings.quality !== "low";
+    resize();
+  };
+  applySettings(settings);
+
   const pixelAngle = (): number =>
     (2 * Math.tan((camera.fov * Math.PI) / 360)) / renderer.getDrawingBufferSize(new Vector2()).y;
 
@@ -229,6 +312,168 @@ function main(): void {
     forwardVector.set(0, 0, -1).applyQuaternion(orientation);
     return [forwardVector.x, forwardVector.y, forwardVector.z];
   };
+
+  const tryEngageWarp = (time: number): boolean => {
+    if (!target || warp.active) {
+      return false;
+    }
+    return warp.start(ship.position, target, time);
+  };
+
+  const plotBody = (body: Body, action: "plot" | "fly" | "jump"): void => {
+    target = body;
+    arrived = false;
+    scanner.reset();
+    if (action === "jump") {
+      if (tryEngageWarp(now())) {
+        mode = "autopilot";
+      }
+    } else if (action === "fly") {
+      mode = "autopilot";
+    }
+  };
+
+  const resolveCodexTarget = (entry: CodexEntry): Body | null => {
+    if (entry.kind === "black-hole") {
+      return universe.blackHoles.find((hole) => hole.id === entry.id) ?? null;
+    }
+    if (entry.kind === "star") {
+      return universe.stars.find((star) => star.id === entry.id) ?? null;
+    }
+    if (entry.kind === "planet" && entry.starId !== undefined) {
+      const host = universe.stars.find((star) => star.id === entry.starId);
+      if (!host) {
+        return null;
+      }
+      return universe.planetsOf(host).find((planet) => planet.id === entry.id) ?? null;
+    }
+    if (entry.kind === "nebula") {
+      for (const star of universe.stars) {
+        const found = universe.nebulaeOf(star).find((nebula) => nebula.id === entry.id);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+
+  const activateWorld = (nextWorld: WorldSave): void => {
+    persistCurrentWorld();
+    currentWorld = nextWorld;
+    worlds = upsertWorld(worlds, currentWorld);
+    setUrlSeed(currentWorld.seed);
+
+    universe = new Universe(currentWorld.seed);
+    wanderRandom = createRandom(currentWorld.seed ^ 0x5eed);
+    warp.cancel();
+    scanner.reset();
+    mode = "manual";
+    manualGear = "normal";
+    throttle = 0;
+    target = null;
+    arrived = false;
+    visited = new Set<number>(currentWorld.visitedStarIds);
+
+    const time = now();
+    if (currentWorld.shipPosition) {
+      ship.position = currentWorld.shipPosition;
+      ship.velocity = [0, 0, 0];
+      if (currentWorld.shipOrientation) {
+        orientation.set(...currentWorld.shipOrientation);
+      }
+    } else {
+      const fresh = startingPoint(universe, time);
+      ship.position = fresh.ship.position;
+      ship.velocity = [0, 0, 0];
+      orientation.copy(lookRotation(fresh.facing, new Vector3(0, 1, 0)));
+    }
+    universe.update(ship.position);
+    shipView.recenter();
+    input.setOrbitLock(false);
+    hud.setSeed(currentWorld.seed, currentWorld.name);
+    refreshProgression();
+    sinceSurvey = Infinity;
+    persistCurrentWorld();
+  };
+
+  const overlays = new Overlays({
+    getWorld: () => currentWorld,
+    getWorlds: () => worlds,
+    getSettings: () => settings,
+    getMapContext: () => ({
+      universe,
+      position: ship.position,
+      time: now(),
+      currentTarget: target,
+      scannedIds,
+      visitedStarIds: visited,
+      mapRangeMultiplier: bonuses.mapRangeMultiplier,
+    }),
+    onOverlayChange: (open) => {
+      const blocking = open !== "none";
+      input.setUiBlocked(blocking);
+      hud.setVisible(!blocking && !hudHidden);
+      if (blocking) {
+        persistCurrentWorld();
+      }
+    },
+    onSelectWorld: (world) => activateWorld(world),
+    onCreateWorld: ({ name, seed, mode: worldMode }) => {
+      const created = createWorld({ seed, name, mode: worldMode });
+      activateWorld(created);
+    },
+    onRenameWorld: (id, name) => {
+      worlds = renameWorld(worlds, id, name);
+      if (currentWorld.id === id) {
+        currentWorld = { ...currentWorld, name };
+        hud.setSeed(currentWorld.seed, currentWorld.name);
+      }
+    },
+    onDeleteWorld: (id) => {
+      if (worlds.length <= 1) {
+        return;
+      }
+      worlds = deleteWorld(worlds, id);
+      if (currentWorld.id === id) {
+        const fallback = mostRecentWorld(worlds)!;
+        activateWorld(fallback);
+      }
+    },
+    onShareSeed: (seed) => {
+      const share = new URL(window.location.href);
+      share.searchParams.delete("place");
+      share.searchParams.set("seed", String(seed));
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(share.toString());
+        hud.showToast("Seed link copied", `Universe ${seed} ready to share`);
+      } else {
+        hud.showToast(`Universe ${seed}`, share.toString());
+      }
+    },
+    onToggleBookmark: (entryId) => {
+      currentWorld.entries = currentWorld.entries.map((entry) =>
+        entry.id === entryId ? { ...entry, bookmarked: !entry.bookmarked } : entry,
+      );
+      persistCurrentWorld();
+    },
+    onUpdateNote: (entryId, note) => {
+      currentWorld.entries = currentWorld.entries.map((entry) => (entry.id === entryId ? { ...entry, note } : entry));
+      persistCurrentWorld();
+    },
+    onPlotCodexEntry: (entry, fly) => {
+      const resolved = resolveCodexTarget(entry);
+      if (!resolved) {
+        hud.showToast("Target out of active sector reach", "Travel closer in sector space before locking");
+        return;
+      }
+      plotBody(resolved, fly ? "fly" : "plot");
+    },
+    onPlotBody: (body, action) => plotBody(body, action),
+    onSettingsChange: (next) => applySettings(next),
+  });
+
+  overlays.open(placed ? "none" : "title");
 
   const pickWanderTarget = (): void => {
     target = nextWanderTarget({
@@ -247,16 +492,24 @@ function main(): void {
     arrived = false;
   };
 
-  const tryEngageWarp = (time: number): boolean => {
-    if (!target || warp.active) {
-      return false;
-    }
-    return warp.start(ship.position, target, time);
-  };
-
   const handleActions = (time: number): void => {
     for (const action of input.takeActions()) {
       switch (action) {
+        case "escape":
+          overlays.handleEscape();
+          break;
+        case "toggle-map":
+          overlays.toggle("map");
+          break;
+        case "toggle-codex":
+          overlays.toggle("codex");
+          break;
+        case "toggle-pause":
+          overlays.toggle("pause");
+          break;
+        case "toggle-help":
+          overlays.toggle("help");
+          break;
         case "target": {
           const sightings = bodiesInSight(universe, ship.position, time, pixelAngle());
           target = targetAtAim(sightings, forward(), AIM_CONE)?.body ?? target;
@@ -327,16 +580,15 @@ function main(): void {
           soundscape.toggleMute();
           break;
         case "toggle-hud":
-          hud.toggle();
-          break;
-        case "toggle-help":
-          input.setUiBlocked(hud.toggleHelp());
+          hudHidden = !hudHidden;
+          hud.setVisible(!hudHidden && !overlays.isBlocking);
           break;
         case "toggle-view":
           shipView.toggleCockpit();
           break;
         case "toggle-pull":
-          pull = !pull;
+          applySettings({ ...settings, blackHolePull: !settings.blackHolePull });
+          overlays.refreshIfOpen();
           break;
       }
     }
@@ -349,6 +601,9 @@ function main(): void {
       if (!nearest || distance < nearest.distance) {
         nearest = { body: star, distance };
       }
+    }
+    if (nearest && nearest.distance < 0.08 * LIGHT_YEAR) {
+      visited.add(nearest.body.id);
     }
     nearestHole = null;
     for (const hole of universe.blackHoles) {
@@ -370,7 +625,7 @@ function main(): void {
     last = timestamp;
     clock += dt;
     const time = now();
-    if (clock > HINT_SECONDS) {
+    if (!overlays.isBlocking && clock > HINT_SECONDS) {
       hud.setHint(false);
     }
     if (input.consumeGesture()) {
@@ -379,7 +634,7 @@ function main(): void {
 
     handleActions(time);
     const steering = input.takeSteering(dt);
-    if (steering.touched && mode !== "manual") {
+    if (!overlays.isBlocking && steering.touched && mode !== "manual") {
       warp.cancel();
       mode = "manual";
       arrived = false;
@@ -387,7 +642,7 @@ function main(): void {
       throttle = Math.hypot(...ship.velocity) > 500 ? 0.5 : 0;
     }
 
-    if (mode === "manual" && !warp.active) {
+    if (!overlays.isBlocking && mode === "manual" && !warp.active) {
       const step = stepSteering(
         angularVelocity,
         {
@@ -410,7 +665,6 @@ function main(): void {
       if (steering.throttleDelta !== 0) {
         throttle = stepThrottlePercent(throttle, steering.throttleDelta);
       }
-      // Automatically drop out of Pulse Drive into low orbit when closing right onto a targeted planet.
       if (manualGear === "pulse" && target && target.kind === "planet") {
         const targetDist = Math.hypot(...offsetOf(target, ship.position, time));
         if (targetDist < 1.35 * target.radius) {
@@ -423,67 +677,76 @@ function main(): void {
       angularSpeed = 0;
     }
 
-    if (mode === "wander" && !target && !warp.active) {
+    if (!overlays.isBlocking && mode === "wander" && !target && !warp.active) {
       pickWanderTarget();
     }
-    if (mode !== "manual" && target && !warp.active) {
+    if (!overlays.isBlocking && mode !== "manual" && target && !warp.active) {
       const targetDist = Math.hypot(...offsetOf(target, ship.position, time));
       if (targetDist >= MIN_WARP_DISTANCE) {
         tryEngageWarp(time);
       }
     }
 
-    const warpStep = warp.step(dt, ship.position);
+    const warpStep = overlays.isBlocking
+      ? { phase: warp.phase, active: false, position: null, look: null, progress: 0, stretch: 0, finished: false }
+      : warp.step(dt, ship.position, bonuses.warpSpeedMultiplier);
     const nearestClearance = nearestSurfaceClearance(universe, ship.position, time);
-    const commandedSpeed = driveSpeed({
-      throttle,
-      gear: manualGear,
-      boost: steering.boost,
-      nearestClearance,
-    });
+    const commandedSpeed = overlays.isBlocking
+      ? 0
+      : driveSpeed({
+          throttle,
+          gear: manualGear,
+          boost: steering.boost,
+          nearestClearance,
+        });
     let intent = { direction: forward(), speed: commandedSpeed };
     let limit = Infinity;
 
-    if (warpStep.active) {
-      arrived = false;
-      if (warpStep.look) {
-        upVector.set(0, 1, 0).applyQuaternion(orientation);
-        orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
-      }
-      if (warpStep.position) {
-        ship.position = warpStep.position;
-        ship.velocity = [0, 0, 0];
-      }
-      intent = { direction: forward(), speed: warpStep.phase === "exit" ? 5e4 : 0 };
-      if (warpStep.phase === "exit") {
-        manualGear = "normal";
-        throttle = 0;
-      }
-    } else {
-      arrived = false;
-      if (mode !== "manual" && target) {
-        const offset = offsetOf(target, ship.position, time);
-        const course = courseTo(offset, viewingDistance(target), forward());
-        upVector.set(0, 1, 0).applyQuaternion(orientation);
-        orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
-        intent = { direction: course.direction, speed: course.speed };
-        arrived = course.arrived;
-        if (mode === "wander" && course.arrived) {
-          arrivedFor += dt;
-          if (arrivedFor > LINGER) {
-            pickWanderTarget();
+    if (!overlays.isBlocking) {
+      if (warpStep.active) {
+        arrived = false;
+        if (warpStep.look) {
+          upVector.set(0, 1, 0).applyQuaternion(orientation);
+          orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
+        }
+        if (warpStep.position) {
+          ship.position = warpStep.position;
+          ship.velocity = [0, 0, 0];
+        }
+        intent = { direction: forward(), speed: warpStep.phase === "exit" ? 5e4 : 0 };
+        if (warpStep.phase === "exit") {
+          manualGear = "normal";
+          throttle = 0;
+        }
+      } else {
+        arrived = false;
+        if (mode !== "manual" && target) {
+          const offset = offsetOf(target, ship.position, time);
+          const course = courseTo(offset, viewingDistance(target), forward());
+          upVector.set(0, 1, 0).applyQuaternion(orientation);
+          orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
+          intent = { direction: course.direction, speed: course.speed };
+          arrived = course.arrived;
+          if (mode === "wander" && course.arrived) {
+            arrivedFor += dt;
+            if (arrivedFor > LINGER) {
+              pickWanderTarget();
+            }
           }
         }
+        const speed = Math.hypot(...ship.velocity);
+        const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
+        limit = moveShip(ship, intent, obstacles, dt);
+        ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
+        if (settings.blackHolePull && nearestHole && nearestHole.radii < PULL_CUTOFF_RADII) {
+          const hole = nearestHole.body;
+          const offset = offsetTo(ship.position, hole.ly);
+          const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);
+          ship.position = translate(ship.position, [drift[0] * dt, drift[1] * dt, drift[2] * dt]);
+        }
       }
-      const speed = Math.hypot(...ship.velocity);
-      const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
-      limit = moveShip(ship, intent, obstacles, dt);
-      ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
-      if (pull && nearestHole && nearestHole.radii < PULL_CUTOFF_RADII) {
-        const hole = nearestHole.body;
-        const offset = offsetTo(ship.position, hole.ly);
-        const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);
-        ship.position = translate(ship.position, [drift[0] * dt, drift[1] * dt, drift[2] * dt]);
+      if (warpStep.finished) {
+        persistCurrentWorld();
       }
     }
 
@@ -499,7 +762,7 @@ function main(): void {
 
     const hole = nearestHole;
     const dread = hole ? blackHoleDread(hole.radii) : 0;
-    const tremor = MAX_SHAKE_ANGLE * dread * dread;
+    const tremor = overlays.isBlocking ? 0 : MAX_SHAKE_ANGLE * dread * dread;
     shake.setFromAxisAngle(
       new Vector3(Math.sin(clock * 13.1), Math.sin(clock * 17.3 + 1), Math.sin(clock * 7.7 + 2)).normalize(),
       tremor * Math.sin(clock * 27.0) * Math.sin(clock * 4.3),
@@ -517,10 +780,10 @@ function main(): void {
       boost: mode === "manual" && steering.boost && throttle > 0,
       pulse: pulseActive,
       warpStretch: warpStep.stretch,
-      orbitYaw: steering.orbitYaw,
-      orbitPitch: steering.orbitPitch,
-      cameraZoom: steering.cameraZoom,
-      orbiting: steering.orbiting,
+      orbitYaw: overlays.isBlocking ? 0 : steering.orbitYaw,
+      orbitPitch: overlays.isBlocking ? 0 : steering.orbitPitch,
+      cameraZoom: overlays.isBlocking ? 1 : steering.cameraZoom,
+      orbiting: overlays.isBlocking ? false : steering.orbiting,
     });
     if (Math.abs(camera.fov - shipView.fov) > 0.02) {
       camera.fov = shipView.fov;
@@ -565,6 +828,51 @@ function main(): void {
 
     const targetOffset = target ? offsetOf(target, ship.position, time) : null;
     const targetDistance = targetOffset ? Math.hypot(...targetOffset) : 0;
+    const fwd = forward();
+    const targetCosine =
+      targetOffset && targetDistance > 0
+        ? (targetOffset[0] * fwd[0] + targetOffset[1] * fwd[1] + targetOffset[2] * fwd[2]) / targetDistance
+        : 0;
+    const aligned = target !== null && (targetCosine >= SCAN_COSINE_LIMIT || targetDistance <= 2.2 * target.radius);
+
+    if (!overlays.isBlocking && !warpStep.active) {
+      lastScanState = scanner.step({
+        target,
+        distance: targetDistance,
+        aligned,
+        dt,
+        alreadyScanned: target !== null && scannedIds.has(target.id),
+        rangeMultiplier: bonuses.scanRangeMultiplier,
+        speedMultiplier: bonuses.scanSpeedMultiplier,
+      });
+      if (lastScanState.justCompleted && target && !scannedIds.has(target.id)) {
+        const entry = extractCodexEntry(target, { inEclipse, nowMs: Date.now() });
+        const previousUnlocked = new Set(unlockedMilestones);
+        currentWorld.entries.push(entry);
+        refreshProgression();
+        const newlyUnlocked = evaluateMilestones(currentWorld.entries).milestones.find(
+          (m) => m.unlocked && !previousUnlocked.has(m.id),
+        );
+        soundscape.playScanChime(newlyUnlocked !== undefined);
+        if (newlyUnlocked) {
+          hud.showToast(`Milestone: ${newlyUnlocked.title}`, `${entry.name} cataloged · ${newlyUnlocked.reward}`);
+        } else {
+          hud.showToast(`Cataloged: ${entry.name}`, `${entry.summary} recorded in Codex`);
+        }
+        persistCurrentWorld();
+      }
+    } else if (!target) {
+      lastScanState = IDLE_SCAN;
+    }
+
+    if (!overlays.isBlocking) {
+      sinceAutosave += dt;
+      if (sinceAutosave >= AUTOSAVE_INTERVAL) {
+        sinceAutosave = 0;
+        persistCurrentWorld();
+      }
+    }
+
     const closingSpeed =
       targetOffset && targetDistance > 0
         ? (ship.velocity[0] * targetOffset[0] +
@@ -592,7 +900,8 @@ function main(): void {
         target: target && targetOffset ? { body: target, offset: targetOffset } : null,
         nearest: nearest && nearest.distance < LIGHT_YEAR * 1e4 ? nearest : null,
         blackHole: hole,
-        pull,
+        pull: settings.blackHolePull,
+        scan: lastScanState,
       },
       camera,
     );

@@ -200,6 +200,8 @@ export class ShipView {
   // around it.
   readonly cameraRotation = new Quaternion();
   #mode: CameraMode = "chase";
+  #baseFov = BASE_FOV;
+  #maxOrbitZoom = ORBIT_MAX_ZOOM;
   #fov = BASE_FOV;
   #speedPullback = 0;
   readonly #craft = new Group();
@@ -247,6 +249,17 @@ export class ShipView {
 
   get fov(): number {
     return this.#fov;
+  }
+
+  setBaseFov(fov: number): void {
+    this.#baseFov = Math.min(85, Math.max(50, fov));
+  }
+
+  setMaxOrbitZoom(max: number): void {
+    this.#maxOrbitZoom = Math.max(ORBIT_MIN_ZOOM, max);
+    if (this.#targetOrbitZoom > this.#maxOrbitZoom) {
+      this.#targetOrbitZoom = this.#maxOrbitZoom;
+    }
   }
 
   toggleCockpit(): void {
@@ -341,7 +354,7 @@ export class ShipView {
     }
     if (frame.cameraZoom !== 1 && this.#mode !== "cockpit") {
       this.#targetOrbitZoom = Math.min(
-        ORBIT_MAX_ZOOM,
+        this.#maxOrbitZoom,
         Math.max(ORBIT_MIN_ZOOM, this.#targetOrbitZoom * frame.cameraZoom),
       );
       if (this.#mode === "chase") {
@@ -364,7 +377,7 @@ export class ShipView {
     // Steady camera distance with subtle speed pullback only under active Boost or Pulse/Warp.
     const targetPullback = frame.pulse ? 9 : frame.boost ? 4 : 0;
     this.#speedPullback += (targetPullback - this.#speedPullback) * (1 - Math.exp(-4 * dt));
-    const targetFov = BASE_FOV + (frame.pulse ? PULSE_FOV_BOOST : 0) + WARP_FOV_BOOST * frame.warpStretch;
+    const targetFov = this.#baseFov + (frame.pulse ? PULSE_FOV_BOOST : 0) + WARP_FOV_BOOST * frame.warpStretch;
     this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-FOV_RATE * dt));
 
     this.#chaseRotation.slerp(heading, 1 - Math.exp(-CHASE_RATE * dt));

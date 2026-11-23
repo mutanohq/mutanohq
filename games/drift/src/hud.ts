@@ -4,6 +4,7 @@ import type { FlightGear } from "./flight/regimes.ts";
 import { hoverFeel, PULL_CUTOFF_RADII } from "./flight/tides.ts";
 import type { WarpPhase } from "./flight/warp.ts";
 import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
+import type { ScanState } from "./game/scanner.ts";
 import type { CameraMode } from "./render/ship.ts";
 import type { BlackHole } from "./universe/bodies.ts";
 import { type Body, describe, nameOf } from "./universe/describe.ts";
@@ -64,6 +65,7 @@ export interface HudState {
   readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
   // Whether black holes pull on the ship.
   readonly pull: boolean;
+  readonly scan: ScanState;
 }
 
 function element(id: string): HTMLElement {
@@ -104,12 +106,41 @@ export class Hud {
   readonly #targetName = element("hud-target-name");
   readonly #targetKind = element("hud-target-kind");
   readonly #targetDistance = element("hud-target-distance");
+  readonly #targetScan = element("hud-target-scan");
+  readonly #scanArc = element("hud-scan-arc");
+  readonly #toast = element("hud-toast");
+  readonly #toastTitle = element("hud-toast-title");
+  readonly #toastSubtitle = element("hud-toast-subtitle");
+  readonly #seed = element("hud-seed");
   readonly #help = element("hud-help");
   readonly #hint = element("hud-hint");
   readonly #projected = new Vector3();
+  #toastTimer: number | null = null;
 
   constructor(seed: number) {
-    element("hud-seed").textContent = `Universe ${seed}`;
+    this.#seed.textContent = `Universe ${seed}`;
+  }
+
+  setSeed(seed: number, worldName?: string): void {
+    this.#seed.textContent =
+      worldName && worldName !== `Universe ${seed}` ? `${worldName} · ${seed}` : `Universe ${seed}`;
+  }
+
+  setVisible(visible: boolean): void {
+    this.#root.classList.toggle("hidden", !visible);
+  }
+
+  showToast(title: string, subtitle: string): void {
+    this.#toastTitle.textContent = title;
+    this.#toastSubtitle.textContent = subtitle;
+    this.#toast.classList.add("shown");
+    if (this.#toastTimer !== null) {
+      window.clearTimeout(this.#toastTimer);
+    }
+    this.#toastTimer = window.setTimeout(() => {
+      this.#toast.classList.remove("shown");
+      this.#toastTimer = null;
+    }, 3800);
   }
 
   toggle(): void {
@@ -187,6 +218,23 @@ export class Hud {
     this.#targetName.textContent = nameOf(target.body);
     this.#targetKind.textContent = describe(target.body);
     this.#targetDistance.textContent = `${formatDistance(distance)}${suffix}`;
+
+    const circumference = 94.25;
+    const progress = state.scan.status === "already-scanned" ? 1 : state.scan.progress;
+    this.#scanArc.style.strokeDashoffset = (circumference * (1 - progress)).toFixed(2);
+    const scanning = state.scan.status === "scanning" || state.scan.status === "complete";
+    const cataloged = state.scan.status === "already-scanned";
+    this.#marker.classList.toggle("scanning", scanning);
+    this.#marker.classList.toggle("cataloged", cataloged);
+    if (cataloged) {
+      this.#targetScan.textContent = "Cataloged in Codex";
+    } else if (state.scan.status === "scanning") {
+      this.#targetScan.textContent = `Scanning ${Math.round(progress * 100)}%`;
+    } else if (state.scan.status === "out-of-range") {
+      this.#targetScan.textContent = `Approach within ${formatDistance(state.scan.range)} to scan`;
+    } else {
+      this.#targetScan.textContent = "Align crosshair to scan";
+    }
 
     const width = window.innerWidth;
     const height = window.innerHeight;

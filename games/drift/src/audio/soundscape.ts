@@ -29,6 +29,7 @@ function makeSoftClipCurve(amount: number): Float32Array<ArrayBuffer> {
 export class Soundscape {
   #ctx: AudioContext | null = null;
   #muted = false;
+  #masterVolume = 0.75;
   #master: GainNode | null = null;
   #voidGain: GainNode | null = null;
   #scaleGain: GainNode | null = null;
@@ -53,9 +54,39 @@ export class Soundscape {
   toggleMute(): boolean {
     this.#muted = !this.#muted;
     if (this.#master && this.#ctx) {
-      this.#master.gain.setTargetAtTime(this.#muted ? 0 : 0.75, this.#ctx.currentTime, 0.08);
+      this.#master.gain.setTargetAtTime(this.#muted ? 0 : this.#masterVolume, this.#ctx.currentTime, 0.08);
     }
     return this.#muted;
+  }
+
+  setMasterVolume(volume: number): void {
+    this.#masterVolume = Math.min(1, Math.max(0, volume));
+    if (this.#master && this.#ctx && !this.#muted) {
+      this.#master.gain.setTargetAtTime(this.#masterVolume, this.#ctx.currentTime, 0.06);
+    }
+  }
+
+  // Restrained crystalline triad confirming a completed scan or unlocked milestone.
+  playScanChime(milestoneUnlocked = false): void {
+    if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
+      return;
+    }
+    const ctx = this.#ctx;
+    const now = ctx.currentTime;
+    const notes = milestoneUnlocked ? [293.66, 440, 587.33, 880] : [293.66, 440, 554.37];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      osc.frequency.value = notes[i]!;
+      const start = now + i * 0.09;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(milestoneUnlocked ? 0.14 : 0.1, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.15);
+      osc.connect(gain).connect(this.#master);
+      osc.start(start);
+      osc.stop(start + 1.2);
+    }
   }
 
   // Must be triggered from a user interaction so browsers allow audio playback.
@@ -99,7 +130,7 @@ export class Soundscape {
   #buildGraph(ctx: AudioContext): void {
     this.#ctx = ctx;
     const master = ctx.createGain();
-    master.gain.value = this.#muted ? 0 : 0.75;
+    master.gain.value = this.#muted ? 0 : this.#masterVolume;
     master.connect(ctx.destination);
     this.#master = master;
 

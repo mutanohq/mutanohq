@@ -14,7 +14,11 @@ export type Action =
   | "toggle-pulse"
   | "toggle-orbit"
   | "recenter-camera"
-  | "toggle-mute";
+  | "toggle-mute"
+  | "toggle-map"
+  | "toggle-codex"
+  | "toggle-pause"
+  | "escape";
 
 const ACTIONS: Readonly<Record<string, Action>> = {
   KeyT: "target",
@@ -31,6 +35,9 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   KeyO: "toggle-orbit",
   KeyR: "recenter-camera",
   KeyM: "toggle-mute",
+  KeyN: "toggle-map",
+  KeyK: "toggle-codex",
+  KeyP: "toggle-pause",
   Slash: "toggle-help",
 };
 // Keys whose holding steers or throttles the ship.
@@ -81,6 +88,8 @@ export class Input {
   #shiftHeld = false;
   #uiBlocked = false;
   #hadGesture = false;
+  #sensitivity = 1;
+  #invertY = false;
   readonly #surface: HTMLElement;
 
   constructor(surface: HTMLElement) {
@@ -141,10 +150,34 @@ export class Input {
         return;
       }
       if (this.#uiBlocked) {
-        if ((event.code === "Slash" || event.code === "Escape") && !event.repeat) {
-          this.#actions.push("toggle-help");
+        const target = event.target;
+        const typing =
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement;
+        if (event.code === "Escape" && !event.repeat) {
+          this.#actions.push("escape");
+          event.preventDefault();
+          return;
+        }
+        if (typing || event.repeat) {
+          return;
+        }
+        const uiAction = ACTIONS[event.code];
+        if (
+          uiAction === "toggle-help" ||
+          uiAction === "toggle-map" ||
+          uiAction === "toggle-codex" ||
+          uiAction === "toggle-pause"
+        ) {
+          this.#actions.push(uiAction);
           event.preventDefault();
         }
+        return;
+      }
+      if (event.code === "Escape" && !event.repeat && document.pointerLockElement !== this.#surface) {
+        this.#actions.push("escape");
+        event.preventDefault();
         return;
       }
       const action = ACTIONS[event.code];
@@ -184,6 +217,14 @@ export class Input {
     this.#orbitLock = locked;
   }
 
+  setSensitivity(scale: number): void {
+    this.#sensitivity = Math.min(2.5, Math.max(0.3, scale));
+  }
+
+  setInvertY(invert: boolean): void {
+    this.#invertY = invert;
+  }
+
   // Releases mouse capture and suspends flight input whenever a menu or modal overlay opens.
   setUiBlocked(blocked: boolean): void {
     this.#uiBlocked = blocked;
@@ -221,10 +262,11 @@ export class Input {
   takeSteering(dt: number): Steering {
     const axis = (positive: string, negative: string): number =>
       (this.#held.has(positive) ? 1 : 0) - (this.#held.has(negative) ? 1 : 0);
-    const mouseYaw = -this.#mouseX * MOUSE_SENSITIVITY;
-    const mousePitch = -this.#mouseY * MOUSE_SENSITIVITY;
+    const ySign = this.#invertY ? -1 : 1;
+    const mouseYaw = -this.#mouseX * MOUSE_SENSITIVITY * this.#sensitivity;
+    const mousePitch = -this.#mouseY * MOUSE_SENSITIVITY * this.#sensitivity * ySign;
     const keyYaw = axis("ArrowLeft", "ArrowRight");
-    const keyPitch = axis("ArrowUp", "ArrowDown");
+    const keyPitch = axis("ArrowUp", "ArrowDown") * ySign;
     const keyRoll = axis("KeyQ", "KeyE");
     const throttleDelta = axis("KeyW", "KeyS") * THROTTLE_RATE * dt + this.#wheelSteps * WHEEL_THROTTLE_STEP;
     const touched = this.#mouseX !== 0 || this.#mouseY !== 0 || this.#wheelSteps !== 0 || this.#held.size > 0;
