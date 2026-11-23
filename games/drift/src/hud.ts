@@ -1,6 +1,6 @@
 import { type PerspectiveCamera, Vector3 } from "three";
 
-import type { TravelRegime } from "./flight/regimes.ts";
+import type { FlightGear } from "./flight/regimes.ts";
 import { hoverFeel } from "./flight/tides.ts";
 import type { WarpPhase } from "./flight/warp.ts";
 import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
@@ -18,10 +18,10 @@ const MODE_LABELS: Readonly<Record<Mode, string>> = {
   wander: "Auto-Tour",
 };
 
-const REGIME_LABELS: Readonly<Record<TravelRegime, string>> = {
-  orbital: "Orbital",
-  cruise: "System Cruise",
-  warp: "Interstellar Warp",
+const GEAR_LABELS: Readonly<Record<FlightGear, string>> = {
+  normal: "Normal",
+  pulse: "Pulse Drive",
+  hyperdrive: "Hyperdrive",
 };
 
 const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
@@ -32,9 +32,9 @@ const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
 
 const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
   idle: "",
-  charge: "Warp charging",
-  transit: "Warp transit",
-  exit: "Dropping from warp",
+  charge: "Hyperdrive charging",
+  transit: "Hyperdrive transit",
+  exit: "Dropping from hyperdrive",
 };
 
 // How far in from the screen edge an off-screen target's marker sits, in pixels.
@@ -46,13 +46,14 @@ const LETHAL_STRETCH = 100;
 
 export interface HudState {
   readonly speed: number;
-  readonly setting: number;
+  readonly throttle: number;
+  readonly boost: boolean;
   readonly limited: boolean;
   readonly mode: Mode;
   readonly arrived: boolean;
   readonly closingSpeed: number;
   readonly interstellarTarget: boolean;
-  readonly regime: TravelRegime;
+  readonly gear: FlightGear;
   readonly cameraMode: CameraMode;
   readonly orbitLocked: boolean;
   readonly inEclipse: boolean;
@@ -127,8 +128,9 @@ export class Hud {
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
     } else {
-      const setting = state.mode === "manual" ? ` · set ${formatSpeed(state.setting)}` : "";
-      this.#speed.textContent = `${formatSpeed(state.speed)}${setting}`;
+      const pct = Math.round(state.throttle * 100);
+      const tag = state.mode === "manual" ? ` · ${pct}%${state.boost ? " Boost" : ""}` : "";
+      this.#speed.textContent = `${formatSpeed(state.speed)}${tag}`;
     }
     const camLabel =
       state.cameraMode === "orbit" && state.orbitLocked ? "Orbit (locked)" : CAMERA_LABELS[state.cameraMode];
@@ -137,11 +139,11 @@ export class Hud {
         ? `Orbiting ${nameOf(state.target.body)}`
         : MODE_LABELS[state.mode];
     const flags = [
-      REGIME_LABELS[state.regime],
+      GEAR_LABELS[state.gear],
       modeLabel,
       camLabel,
       state.inEclipse ? "in eclipse" : "",
-      state.limited ? "held by gravity" : "",
+      state.limited ? "approaching surface" : "",
     ].filter((part) => part.length > 0);
     this.#mode.textContent = flags.join(" · ");
     this.#audio.textContent = state.muted ? "Muted" : "Sound";
@@ -175,7 +177,7 @@ export class Hud {
     const distance = Math.hypot(...target.offset);
     let suffix = "";
     if (state.interstellarTarget && state.mode === "manual" && state.warpPhase === "idle") {
-      suffix = " · press J to warp";
+      suffix = " · press J to jump";
     } else if (state.closingSpeed > 10 && !state.arrived) {
       const eta = formatEta(distance / state.closingSpeed);
       if (eta) {

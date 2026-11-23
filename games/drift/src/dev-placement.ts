@@ -7,6 +7,7 @@
 //   ?place=bare-hole:12     the nearest black hole without a disk
 //   ?place=planet:gas-giant:1.05   1.05 radii from the nearest planet of that type, on its day side
 //   ?place=star:3           3 radii from the nearest star
+//   ?place=nebula           at the outer edge of a volumetric nebula looking into its filaments
 
 import type { Ship } from "./flight/ship.ts";
 import { type Planet, planetOffset, type PlanetType } from "./universe/planets.ts";
@@ -82,6 +83,17 @@ export function devPlacement(universe: Universe, from: Position, time: number, q
     return at(positionAt(star.ly), [0.3, 0.4, 0.87], positiveNumber(first, 3) * star.radius);
   }
 
+  if (kind === "nebula") {
+    const star = nearestBy(universe.stars, (candidate) => distanceTo(candidate.ly));
+    if (!star) {
+      throw new Error("place: no star in reach for nebula placement");
+    }
+    const nebula = universe.ensureNebula(star)[0]!;
+    const centre = translate(positionAt(star.ly), nebula.localOffset);
+    const direction = normalized([0.4, 0.25, 0.88]);
+    return at(centre, direction, positiveNumber(first, 1.05) * nebula.radius);
+  }
+
   if (kind === "planet") {
     const type = PLANET_TYPES.find((candidate) => candidate === first);
     if (!type) {
@@ -103,8 +115,8 @@ export function devPlacement(universe: Universe, from: Position, time: number, q
     const orbit = planetOffset(planet, time);
     const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
     const direction: Vec3 = [toStar[0] + 0.6, toStar[1] + 0.3, toStar[2] + 0.2];
-    return at(centre, direction, positiveNumber(second, 1.1) * planet.radius);
+    return at(centre, direction, positiveNumber(second, 1.45) * planet.radius);
   }
 
-  throw new Error(`place: unknown kind "${kind}"; use hole, bare-hole, planet, or star`);
+  throw new Error(`place: unknown kind "${kind}"; use hole, bare-hole, planet, star, or nebula`);
 }

@@ -23,13 +23,14 @@ In development, `?place=` starts the ship next to something to look at, for chec
 | R                  | Re-center camera behind the ship                         |
 | Arrows             | Turn                                                     |
 | Q / E              | Roll                                                     |
-| W / S, mouse wheel | Faster or slower (wheel zooms while orbiting)            |
-| Tab                | Switch Orbital (local) / System Cruise (AU speeds)       |
-| J                  | Jump directly via Interstellar Warp to distant target    |
-| X                  | Stop                                                     |
+| W / S, mouse wheel | Throttle 0–100% (wheel zooms while orbiting)             |
+| Shift              | Boost thrusters                                          |
+| Space / Tab        | Toggle Pulse Drive (fast system crossing)                |
+| J                  | Hyperdrive jump to distant target                        |
+| X                  | Cut throttle & stop                                      |
 | T                  | Target what is in your crosshair                         |
 | B                  | Target the nearest black hole                            |
-| F                  | Fly to your selected target (auto-warps if interstellar) |
+| F                  | Fly to your selected target (auto-jumps if interstellar) |
 | G                  | Toggle black-hole gravity pull                           |
 | C                  | Start or stop Auto-Tour (picks sights on its own)        |
 | V                  | Switch between the chase view and the cockpit            |

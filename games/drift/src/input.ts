@@ -11,7 +11,7 @@ export type Action =
   | "toggle-view"
   | "toggle-pull"
   | "warp"
-  | "toggle-regime"
+  | "toggle-pulse"
   | "toggle-orbit"
   | "recenter-camera"
   | "toggle-mute";
@@ -26,7 +26,8 @@ const ACTIONS: Readonly<Record<string, Action>> = {
   KeyV: "toggle-view",
   KeyG: "toggle-pull",
   KeyJ: "warp",
-  Tab: "toggle-regime",
+  Tab: "toggle-pulse",
+  Space: "toggle-pulse",
   KeyO: "toggle-orbit",
   KeyR: "recenter-camera",
   KeyM: "toggle-mute",
@@ -37,9 +38,9 @@ const HELD = new Set(["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "A
 // Radians of turn per pixel of mouse movement.
 const MOUSE_SENSITIVITY = 0.0018;
 const ORBIT_SENSITIVITY = 0.0045;
-// Speed changes tenfold per second while W or S is held, and by this factor per wheel step.
-const THROTTLE_RATE = Math.log(10);
-const WHEEL_STEP = 1.45;
+// Linear throttle ramp per second while W or S is held, and step per wheel notch.
+const THROTTLE_RATE = 2.4;
+const WHEEL_THROTTLE_STEP = 0.12;
 const ZOOM_STEP = 1.15;
 // A wheel event's deltaY in pixels that counts as one step; line and page deltas count as one each.
 const WHEEL_PIXELS = 100;
@@ -52,8 +53,9 @@ export interface Steering {
   readonly keyYaw: number;
   readonly keyPitch: number;
   readonly keyRoll: number;
-  // Factor to multiply the speed setting by.
-  readonly throttle: number;
+  // Linear throttle delta in [-1, 1] gathered from W/S or wheel.
+  readonly throttleDelta: number;
+  readonly boost: boolean;
   // Whether the pilot touched any flight control, which hands the ship back from the autopilot.
   readonly touched: boolean;
   // Free-orbit / cockpit-look deltas in radians.
@@ -76,6 +78,7 @@ export class Input {
   #zoomSteps = 0;
   #orbitDrag = false;
   #orbitLock = false;
+  #shiftHeld = false;
   #uiBlocked = false;
   #hadGesture = false;
   readonly #surface: HTMLElement;
@@ -131,6 +134,9 @@ export class Input {
     );
     window.addEventListener("keydown", (event) => {
       this.#hadGesture = true;
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+        this.#shiftHeld = true;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
@@ -145,7 +151,7 @@ export class Input {
       if (action && !event.repeat) {
         this.#actions.push(action);
       }
-      if (event.code === "Tab") {
+      if (event.code === "Tab" || event.code === "Space") {
         event.preventDefault();
       }
       if (HELD.has(event.code)) {
@@ -153,10 +159,16 @@ export class Input {
         event.preventDefault();
       }
     });
-    window.addEventListener("keyup", (event) => this.#held.delete(event.code));
+    window.addEventListener("keyup", (event) => {
+      this.#held.delete(event.code);
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+        this.#shiftHeld = false;
+      }
+    });
     window.addEventListener("blur", () => {
       this.#held.clear();
       this.#orbitDrag = false;
+      this.#shiftHeld = false;
     });
   }
 
@@ -178,6 +190,7 @@ export class Input {
     if (blocked) {
       this.#held.clear();
       this.#orbitDrag = false;
+      this.#shiftHeld = false;
       this.#mouseX = 0;
       this.#mouseY = 0;
       this.#orbitX = 0;
@@ -213,7 +226,7 @@ export class Input {
     const keyYaw = axis("ArrowLeft", "ArrowRight");
     const keyPitch = axis("ArrowUp", "ArrowDown");
     const keyRoll = axis("KeyQ", "KeyE");
-    const throttle = Math.exp(axis("KeyW", "KeyS") * THROTTLE_RATE * dt) * WHEEL_STEP ** this.#wheelSteps;
+    const throttleDelta = axis("KeyW", "KeyS") * THROTTLE_RATE * dt + this.#wheelSteps * WHEEL_THROTTLE_STEP;
     const touched = this.#mouseX !== 0 || this.#mouseY !== 0 || this.#wheelSteps !== 0 || this.#held.size > 0;
     const orbitYaw = -this.#orbitX * ORBIT_SENSITIVITY;
     const orbitPitch = -this.#orbitY * ORBIT_SENSITIVITY;
@@ -231,7 +244,8 @@ export class Input {
       keyYaw,
       keyPitch,
       keyRoll,
-      throttle,
+      throttleDelta,
+      boost: this.#shiftHeld,
       touched,
       orbitYaw,
       orbitPitch,

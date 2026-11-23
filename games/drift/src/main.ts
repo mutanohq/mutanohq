@@ -17,19 +17,16 @@ import { Soundscape } from "./audio/soundscape.ts";
 import { devPlacement } from "./dev-placement.ts";
 import { courseTo, nextWanderTarget } from "./flight/autopilot.ts";
 import { obstacleOf, offsetOf, viewingDistance } from "./flight/reach.ts";
-import {
-  clampSpeedForRegime,
-  CRUISE_DEFAULT,
-  type ManualRegime,
-  nextManualRegime,
-  ORBITAL_MIN,
-  regimeForSpeed,
-  stepThrottle,
-  type TravelRegime,
-} from "./flight/regimes.ts";
+import { driveSpeed, type FlightGear, type ManualGear, nextManualGear, stepThrottlePercent } from "./flight/regimes.ts";
 import { moveShip, type Ship } from "./flight/ship.ts";
 import { stepSteering, ZERO_ANGULAR_VELOCITY } from "./flight/steering.ts";
-import { bodiesInSight, carriage, obstaclesAround, targetAtAim } from "./flight/surroundings.ts";
+import {
+  bodiesInSight,
+  carriage,
+  nearestSurfaceClearance,
+  obstaclesAround,
+  targetAtAim,
+} from "./flight/surroundings.ts";
 import { blackHoleDread, pullOf } from "./flight/tides.ts";
 import { MIN_WARP_DISTANCE, WarpDrive } from "./flight/warp.ts";
 import { Hud, type Mode } from "./hud.ts";
@@ -43,10 +40,10 @@ import type { Body } from "./universe/describe.ts";
 import { planetOffset } from "./universe/planets.ts";
 import { offsetTo, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import { createRandom } from "./universe/random.ts";
-import { ASTRONOMICAL_UNIT, LIGHT_YEAR } from "./universe/units.ts";
+import { LIGHT_YEAR } from "./universe/units.ts";
 import { Universe } from "./universe/universe.ts";
 
-const FIELD_OF_VIEW = 68;
+const FIELD_OF_VIEW = 66;
 const NEAR = 1;
 const FAR = 1e27;
 const MAX_PIXEL_RATIO = 2;
@@ -78,7 +75,8 @@ function normalized(vector: Vec3): Vec3 {
   return length === 0 ? [0, 0, -1] : [vector[0] / length, vector[1] / length, vector[2] / length];
 }
 
-// Starts in mid-orbit above a dramatic world of a nearby star, looking across its lit limb.
+// Starts in mid-orbit above a featured world of a nearby star that also holds a volumetric nebula,
+// looking across its lit limb with zero backward push.
 function startingPoint(universe: Universe, time: number): { ship: Ship; facing: Vec3 } {
   const origin = positionAt([0.5, 0.5, 0.5]);
   universe.update(origin);
@@ -88,6 +86,7 @@ function startingPoint(universe: Universe, time: number): { ship: Ship; facing: 
   if (!home) {
     return { ship: { position: origin, velocity: [0, 0, 0] }, facing: [0, 0, -1] };
   }
+  universe.ensureNebula(home);
   const planets = universe.planetsOf(home);
   const featured =
     planets.find((planet) => planet.ring !== null) ??
@@ -97,13 +96,13 @@ function startingPoint(universe: Universe, time: number): { ship: Ship; facing: 
     const orbit = planetOffset(featured, time);
     const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
     const direction = normalized([toStar[0] + 0.65, toStar[1] + 0.32, toStar[2] + 0.45]);
-    const distance = (featured.ring ? 1.8 * featured.ring.outer : 3.2) * featured.radius;
+    const distance = (featured.ring ? 1.65 * featured.ring.outer : 2.1) * featured.radius;
     const centre = translate(positionAt(home.ly), orbit);
     const position = translate(centre, [direction[0] * distance, direction[1] * distance, direction[2] * distance]);
     return { ship: { position, velocity: [0, 0, 0] }, facing: [-direction[0], -direction[1], -direction[2]] };
   }
   const direction: Vec3 = [0.36, 0.48, 0.8];
-  const distance = 12 * ASTRONOMICAL_UNIT;
+  const distance = 6e9;
   const position = translate(positionAt(home.ly), [
     direction[0] * distance,
     direction[1] * distance,
@@ -134,7 +133,6 @@ function main(): void {
     : null;
   const start = placed ?? home;
   const ship = start.ship;
-  // Ensure the star fields around the placed/starting coordinate are loaded before frame 1.
   universe.update(ship.position);
 
   const renderer = new WebGLRenderer({ canvas, logarithmicDepthBuffer: true, powerPreference: "high-performance" });
@@ -144,19 +142,16 @@ function main(): void {
   const scene = new Scene();
   const view = new SpaceView(scene, seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
-  // High threshold keeps 99% of stars razor-sharp pinpoints while flaring blazing suns and photon rings.
   const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
   const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.2 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
-  // The ship is drawn over the bent image, since the lens treats everything it receives as far away.
   const shipView = new ShipView();
   void (async () => {
     try {
       await shipView.loadModel(`${import.meta.env.BASE_URL}ship/spaceship.glb`);
     } catch (error) {
-      // The stand-in hull keeps flying; the browser's console still shows why the model did not load.
       reportError(error);
     }
   })();
@@ -185,11 +180,10 @@ function main(): void {
   const soundscape = new Soundscape();
   const warp = new WarpDrive();
 
-  // Always start in Manual Orbital mode right at the starting vantage point rather than auto-warping away.
   let mode: Mode = "manual";
-  let manualRegime: ManualRegime = "orbital";
+  let manualGear: ManualGear = "normal";
+  let throttle = 0;
   let pull = true;
-  let setting = 0;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
   let angularSpeed = 0;
   let target: Body | null = null;
@@ -288,12 +282,20 @@ function main(): void {
         case "stop":
           warp.cancel();
           mode = "manual";
-          setting = 0;
+          manualGear = "normal";
+          throttle = 0;
           arrived = false;
           break;
-        case "toggle-regime":
-          manualRegime = nextManualRegime(manualRegime);
-          setting = manualRegime === "cruise" ? CRUISE_DEFAULT : clampSpeedForRegime(setting, "orbital");
+        case "toggle-pulse":
+          if (mode !== "manual") {
+            warp.cancel();
+            mode = "manual";
+            arrived = false;
+          }
+          manualGear = nextManualGear(manualGear);
+          if (manualGear === "pulse") {
+            throttle = Math.max(throttle, 0.75);
+          }
           break;
         case "toggle-orbit": {
           const nextLock = !input.isOrbitLocked;
@@ -365,12 +367,8 @@ function main(): void {
       warp.cancel();
       mode = "manual";
       arrived = false;
-      const currentSpeed = Math.hypot(...ship.velocity);
-      setting = currentSpeed > ORBITAL_MIN ? currentSpeed : 0;
-      manualRegime = regimeForSpeed(setting);
-      if (setting > 0) {
-        setting = clampSpeedForRegime(setting, manualRegime);
-      }
+      manualGear = "normal";
+      throttle = Math.hypot(...ship.velocity) > 500 ? 0.5 : 0;
     }
 
     if (mode === "manual" && !warp.active) {
@@ -393,10 +391,16 @@ function main(): void {
       orientation.multiply(turn);
       turn.setFromAxisAngle(new Vector3(0, 0, 1), step.roll);
       orientation.multiply(turn).normalize();
-      if (steering.throttle !== 1) {
-        const throttled = stepThrottle(setting, manualRegime, steering.throttle);
-        setting = throttled.setting;
-        manualRegime = throttled.regime;
+      if (steering.throttleDelta !== 0) {
+        throttle = stepThrottlePercent(throttle, steering.throttleDelta);
+      }
+      // Automatically drop out of Pulse Drive into low orbit when closing right onto a targeted planet.
+      if (manualGear === "pulse" && target && target.kind === "planet") {
+        const targetDist = Math.hypot(...offsetOf(target, ship.position, time));
+        if (targetDist < 1.35 * target.radius) {
+          manualGear = "normal";
+          throttle = Math.min(throttle, 0.25);
+        }
       }
     } else {
       angularVelocity = ZERO_ANGULAR_VELOCITY;
@@ -414,7 +418,14 @@ function main(): void {
     }
 
     const warpStep = warp.step(dt, ship.position);
-    let intent = { direction: forward(), speed: setting };
+    const nearestClearance = nearestSurfaceClearance(universe, ship.position, time);
+    const commandedSpeed = driveSpeed({
+      throttle,
+      gear: manualGear,
+      boost: steering.boost,
+      nearestClearance,
+    });
+    let intent = { direction: forward(), speed: commandedSpeed };
     let limit = Infinity;
 
     if (warpStep.active) {
@@ -427,10 +438,10 @@ function main(): void {
         ship.position = warpStep.position;
         ship.velocity = [0, 0, 0];
       }
-      intent = { direction: forward(), speed: warpStep.phase === "exit" ? CRUISE_DEFAULT * 0.002 : 0 };
+      intent = { direction: forward(), speed: warpStep.phase === "exit" ? 5e4 : 0 };
       if (warpStep.phase === "exit") {
-        manualRegime = "orbital";
-        setting = 0;
+        manualGear = "normal";
+        throttle = 0;
       }
     } else {
       arrived = false;
@@ -440,7 +451,6 @@ function main(): void {
         upVector.set(0, 1, 0).applyQuaternion(orientation);
         orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
         intent = { direction: course.direction, speed: course.speed };
-        manualRegime = regimeForSpeed(course.speed);
         arrived = course.arrived;
         if (mode === "wander" && course.arrived) {
           arrivedFor += dt;
@@ -452,7 +462,6 @@ function main(): void {
       const speed = Math.hypot(...ship.velocity);
       const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
       limit = moveShip(ship, intent, obstacles, dt);
-      // By the planets' own clock, which runs on through a stalled frame that `dt` is capped for.
       ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
       if (pull && nearestHole) {
         const hole = nearestHole.body;
@@ -481,6 +490,7 @@ function main(): void {
     );
 
     const speed = Math.hypot(...ship.velocity);
+    const pulseActive = mode === "manual" && manualGear === "pulse" && throttle > 0;
     const gathering = intent.speed > speed * 1.05 ? 1 : 0;
     const thrust = warpStep.active ? 1 : intent.speed > 0 ? 0.3 + 0.7 * gathering : 0;
     shipView.update({
@@ -488,7 +498,8 @@ function main(): void {
       dt,
       thrust,
       light,
-      maxAngularRadius,
+      boost: mode === "manual" && steering.boost && throttle > 0,
+      pulse: pulseActive,
       warpStretch: warpStep.stretch,
       orbitYaw: steering.orbitYaw,
       orbitPitch: steering.orbitPitch,
@@ -507,9 +518,12 @@ function main(): void {
       camera,
       universe,
       position: ship.position,
+      velocity: ship.velocity,
+      dt,
       time,
       clock,
       pixelAngle: pixelAngle(),
+      pulse: pulseActive,
       warpStretch: warpStep.stretch,
       warpDirection: warpStep.look ?? forward(),
     });
@@ -520,7 +534,7 @@ function main(): void {
     Object.assign(bloom, view.lens.pass.enabled ? lensBloom : starBloom);
     composer.render(dt);
 
-    const activeRegime: TravelRegime = warpStep.active ? "warp" : manualRegime;
+    const activeGear: FlightGear = warpStep.active ? "hyperdrive" : manualGear;
     const inEclipse = light !== null && light.eclipse < 0.25 && !light.broad;
     soundscape.update({
       maxAngularRadius,
@@ -546,13 +560,14 @@ function main(): void {
     hud.update(
       {
         speed,
-        setting,
+        throttle,
+        boost: mode === "manual" && steering.boost && throttle > 0,
         limited: limit < intent.speed * 0.99,
         mode,
         arrived,
         closingSpeed,
         interstellarTarget: targetDistance >= MIN_WARP_DISTANCE,
-        regime: activeRegime,
+        gear: activeGear,
         cameraMode: shipView.mode,
         orbitLocked: input.isOrbitLocked,
         inEclipse,
