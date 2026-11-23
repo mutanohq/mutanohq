@@ -29,6 +29,11 @@ describe("speedLimit", () => {
   it("still allows a crawl at the safe radius, so the ship can leave", () => {
     expect(speedLimit([{ ...star, offset: [100, 0, 0] }], ahead, dt)).toBeGreaterThan(0);
   });
+
+  it("never limits speed when pointing away from or perpendicular to a body inside its influence", () => {
+    expect(speedLimit([{ ...star, offset: [500, 0, 0] }], [-1, 0, 0], dt)).toBe(Infinity);
+    expect(speedLimit([{ ...star, offset: [500, 0, 0] }], [0, 1, 0], dt)).toBe(Infinity);
+  });
 });
 
 describe("avoid", () => {

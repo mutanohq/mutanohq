@@ -6,7 +6,7 @@ import { offsetTo, positionAt, translate } from "../universe/position.ts";
 import { LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
 import { Universe } from "../universe/universe.ts";
 import { offsetOf } from "./reach.ts";
-import { carriage, nearestToAim, obstaclesAround, type Sighting } from "./surroundings.ts";
+import { carriage, nearestToAim, obstaclesAround, type Sighting, targetAtAim } from "./surroundings.ts";
 
 function sighting(id: number, offset: [number, number, number]): Sighting {
   const body: Star = {
@@ -32,6 +32,14 @@ describe("nearestToAim", () => {
 
   it("finds nothing outside the cone or behind", () => {
     expect(nearestToAim([sighting(1, [1, 0, -1]), sighting(2, [0, 0, 1])], [0, 0, -1], 0.2)).toBeNull();
+  });
+});
+
+describe("targetAtAim", () => {
+  it("prefers a foreground planet disk over a background star aligned behind it", () => {
+    const planetSight = sighting(10, [0, 0, -3 * SOLAR_RADIUS]);
+    const backgroundStar = sighting(20, [0, 0, -1e15]);
+    expect(targetAtAim([backgroundStar, planetSight], [0, 0, -1], 0.2)).toBe(planetSight);
   });
 });
 

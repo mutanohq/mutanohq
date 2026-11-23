@@ -99,6 +99,13 @@ export function bodiesInSight(universe: Universe, position: Position, time: numb
       sightings.push({ body: hole, offset });
     }
   }
+  for (const nebula of universe.nebulae) {
+    const offset = offsetTo(position, nebula.ly);
+    const distance = Math.hypot(offset[0], offset[1], offset[2]);
+    if (distance > 0 && nebula.radius / distance > 0.008) {
+      sightings.push({ body: nebula, offset });
+    }
+  }
   return sightings;
 }
 
@@ -117,4 +124,32 @@ export function nearestToAim(sightings: readonly Sighting[], forward: Vec3, maxA
     }
   }
   return best;
+}
+
+// Prefers the nearest foreground body whose visible disk contains the crosshair `forward`, falling back to
+// angular proximity (`nearestToAim`) when the crosshair points at open space.
+export function targetAtAim(sightings: readonly Sighting[], forward: Vec3, maxAngle: number): Sighting | null {
+  let nearestHit: Sighting | null = null;
+  let nearestDistance = Infinity;
+  for (const sighting of sightings) {
+    const { body, offset } = sighting;
+    if (body.kind === "nebula") {
+      continue;
+    }
+    const distance = Math.hypot(offset[0], offset[1], offset[2]);
+    if (distance <= body.radius) {
+      continue;
+    }
+    const cosine = Math.min(
+      1,
+      Math.max(-1, (offset[0] * forward[0] + offset[1] * forward[1] + offset[2] * forward[2]) / distance),
+    );
+    const angle = Math.acos(cosine);
+    const diskAngle = Math.asin(Math.min(1, body.radius / distance)) * 1.15;
+    if (angle <= diskAngle && distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestHit = sighting;
+    }
+  }
+  return nearestHit ?? nearestToAim(sightings, forward, maxAngle);
 }

@@ -42,9 +42,11 @@ export function warpDestination(start: Position, target: Body, time: number): Po
   const standoff =
     target.kind === "black-hole"
       ? 25 * target.radius
-      : target.kind === "star"
-        ? Math.max(viewingDistance(target), 0.35 * ASTRONOMICAL_UNIT)
-        : viewingDistance(target);
+      : target.kind === "nebula"
+        ? 1.6 * target.radius
+        : target.kind === "star"
+          ? Math.max(viewingDistance(target), 0.35 * ASTRONOMICAL_UNIT)
+          : viewingDistance(target);
   const travel = distance - standoff;
   if (travel <= 0) {
     return null;

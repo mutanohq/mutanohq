@@ -13,20 +13,28 @@ export interface Obstacle {
 
 // Inside a body's influence the ship covers at most this fraction of its clearance per second, so an
 // approach slows smoothly and never reaches the safe radius, at any speed or frame rate up to one second.
-export const RESPONSE = 0.6;
+export const RESPONSE = 0.85;
 // The smallest clearance the limit uses, as a fraction of the safe radius, so a ship resting at the safe
 // radius can still move away.
 const MIN_CLEARANCE = 0.05;
 const INFLUENCE_ENTRY = 0.99;
 
 // The fastest the ship may go, in metres per second, heading along the unit vector `direction` for `dt`
-// seconds. Inside a body's influence the limit follows the clearance. Outside, a body whose influence lies
-// across the path stops the ship at its edge, so no frame, however fast, jumps through it.
+// seconds. Inside a body's influence the limit applies only when heading toward the body (`along > 0`),
+// so leaving a planet is never choked. Outside, a body whose influence lies across the path stops the ship
+// at its edge, so no frame, however fast, jumps through it.
 export function speedLimit(obstacles: readonly Obstacle[], direction: Vec3, dt: number): number {
   let limit = Infinity;
   for (const { offset, safeRadius, influenceRadius } of obstacles) {
+    if (influenceRadius <= 0) {
+      continue;
+    }
     const distance = Math.hypot(offset[0], offset[1], offset[2]);
+    const along = offset[0] * direction[0] + offset[1] * direction[1] + offset[2] * direction[2];
     if (distance < influenceRadius) {
+      if (along <= 0) {
+        continue;
+      }
       const clearance = Math.max(distance - safeRadius, MIN_CLEARANCE * safeRadius);
       limit = Math.min(limit, RESPONSE * clearance);
       continue;
@@ -34,7 +42,6 @@ export function speedLimit(obstacles: readonly Obstacle[], direction: Vec3, dt: 
     // Aim just inside the edge, so the frame that stops there leaves the ship inside and the clearance rule
     // takes over.
     const edge = influenceRadius * INFLUENCE_ENTRY;
-    const along = offset[0] * direction[0] + offset[1] * direction[1] + offset[2] * direction[2];
     const missSquared = distance * distance - along * along;
     if (along > 0 && missSquared < edge * edge) {
       const entry = along - Math.sqrt(edge * edge - missSquared);

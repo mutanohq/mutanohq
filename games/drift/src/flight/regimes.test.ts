@@ -4,6 +4,7 @@ import {
   clampSpeedForRegime,
   CRUISE_MAX,
   CRUISE_MIN,
+  initialManualSpeed,
   nextManualRegime,
   ORBITAL_MAX,
   ORBITAL_MIN,
@@ -21,6 +22,14 @@ describe("regimes", () => {
     expect(clampSpeedForRegime(1e20, "cruise")).toBe(CRUISE_MAX);
     expect(nextManualRegime("orbital")).toBe("cruise");
     expect(nextManualRegime("cruise")).toBe("orbital");
+  });
+
+  it("jumps directly to responsive speed when throttling up from stop", () => {
+    const startOrbital = stepThrottle(0, "orbital", 1.5);
+    expect(startOrbital.setting).toBe(initialManualSpeed("orbital"));
+    const startCruise = stepThrottle(0, "cruise", 1.5);
+    expect(startCruise.setting).toBe(initialManualSpeed("cruise"));
+    expect(stepThrottle(0, "orbital", 0.5).setting).toBe(0);
   });
 
   it("bridges cleanly between orbital and cruise on throttle and caps at CRUISE_MAX", () => {
