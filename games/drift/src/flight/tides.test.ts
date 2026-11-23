@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS, STANDARD_GRAVITY } from "../universe/units.ts";
-import { hoverFeel, pullOf } from "./tides.ts";
+import { blackHoleDread, hoverFeel, pullOf } from "./tides.ts";
 
 const SUN_HORIZON = SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS;
 
@@ -53,5 +53,16 @@ describe("pullOf", () => {
   it("stops at the safe radius and is nothing inside it", () => {
     expect(pullOf([safe, 0, 0], radius, safe)).toEqual([0, 0, 0]);
     expect(pullOf([0.5 * safe, 0, 0], radius, safe)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("blackHoleDread", () => {
+  it("ramps smoothly from 0 far out to 1 near the photon sphere", () => {
+    expect(blackHoleDread(500)).toBe(0);
+    expect(blackHoleDread(2.6)).toBe(1);
+    const mid = blackHoleDread(30);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+    expect(blackHoleDread(8)).toBeGreaterThan(mid);
   });
 });

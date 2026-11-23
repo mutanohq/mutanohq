@@ -41,3 +41,15 @@ export function pullOf(offset: Vec3, radius: number, safeRadius: number): Vec3 {
   const speed = PULL_RATE * clearance * reach * reach;
   return [(offset[0] / distance) * speed, (offset[1] / distance) * speed, (offset[2] / distance) * speed];
 }
+
+// Normalized proximity dread [0, 1] rising logarithmically from 300 horizon radii down to 2.8.
+export function blackHoleDread(radii: number): number {
+  if (radii >= 300) {
+    return 0;
+  }
+  if (radii <= 2.8) {
+    return 1;
+  }
+  const t = (Math.log10(300) - Math.log10(radii)) / (Math.log10(300) - Math.log10(2.8));
+  return t * t * (3 - 2 * t);
+}

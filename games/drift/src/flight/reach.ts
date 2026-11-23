@@ -6,7 +6,7 @@ import type { Obstacle } from "./governor.ts";
 // How close the ship may come to each kind of body, in its radii. A star's surface still looks right at this
 // distance; a black hole's is where the sky is already folded around it.
 const STAR_SAFE = 1.6;
-const BLACK_HOLE_SAFE = 4;
+const BLACK_HOLE_SAFE = 2.6;
 // A solid world lets the ship skim its highest peak by this many of its radii, a few kilometres on an
 // Earth-sized one; a giant, its cloud tops by the other.
 const GROUND_CLEARANCE = 0.0006;
