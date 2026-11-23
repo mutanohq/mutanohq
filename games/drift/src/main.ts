@@ -881,14 +881,14 @@ function main(): void {
         soundscape.playScanChime(newlyUnlocked !== undefined);
         if (newlyUnlocked) {
           hud.showBanner({
-            eyebrow: "INSTRUMENTATION UNLOCKED",
+            eyebrow: "Upgrade unlocked",
             title: newlyUnlocked.title,
             subtitle: `${entry.name} cataloged · ${newlyUnlocked.reward}`,
             tone: "milestone",
           });
         } else {
           hud.showBanner({
-            eyebrow: "SURVEY LOGGED IN CODEX",
+            eyebrow: "Discovery logged",
             title: entry.name,
             subtitle: entry.summary,
             tone: "survey",

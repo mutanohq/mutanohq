@@ -13,23 +13,16 @@ export type OverlayKind = "none" | "title" | "worlds" | "codex" | "map" | "pause
 type DeckPanelKind = Exclude<OverlayKind, "none" | "title">;
 type CodexFilter = "all" | "planet" | "star" | "black-hole" | "nebula" | "bookmarks" | "milestones";
 
-const QUALITY_ORDER: readonly QualityPreset[] = ["low", "medium", "high"];
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RING_RADIUS = 24;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 const DECK_HINTS: Readonly<Record<DeckPanelKind, string>> = {
-  map: "DRAG ORBIT · SCROLL ZOOM · CLICK SIGNAL SELECT · [N] CLOSE",
-  codex: "SELECT RECORD · CLICK TAGS FILTER · FIELD LOG AUTOSAVES · [K] CLOSE",
-  worlds: "LOAD OR CREATE SECTOR · CLICK RENAME INLINE · [ESC] BACK",
-  pause: "SELECT PARAMETER TO INSPECT · LIVE PREVIEW RIGHT · [ESC] BACK",
-  help: "CLICK VIEWPORT TO STEER · [H] TOGGLE CANOPY HUD · [ESC] BACK",
-};
-
-const MODULE_CODES: Readonly<Record<string, string>> = {
-  "first-contact": "MOD-01 // OPTICS",
-  "world-surveyor": "MOD-02 // SPECTROMETER",
-  "into-the-cloud": "MOD-03 // SUBSPACE PING",
-  "ringed-or-shadowed": "MOD-04 // SURVEY RIG",
-  "event-horizon": "MOD-05 // CAPACITOR",
-  cartographer: "MOD-06 // ASTROMETRY",
+  map: "Drag to orbit · Scroll to zoom · Click any body to chart a course",
+  codex: "Select a world or phenomenon to inspect telemetry and record notes",
+  worlds: "Load, rename, or share saved seeds · Changes persist locally",
+  pause: "Adjust graphics or camera angle against live space behind the menu",
+  help: "Close within scanner range while holding target lock to record discoveries",
 };
 
 export interface OverlayHost {
@@ -60,6 +53,14 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
+function svgEl(tag: string, attrs: Readonly<Record<string, string>>): SVGElement {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    node.setAttribute(k, v);
+  }
+  return node;
+}
+
 function isDeckKind(kind: OverlayKind): kind is DeckPanelKind {
   return kind !== "none" && kind !== "title";
 }
@@ -72,17 +73,35 @@ function updateRangeFill(input: HTMLInputElement): void {
   input.style.setProperty("--pct", `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`);
 }
 
-// Unified controller for the architectural Title Screen and Ship Computer Deck.
+function createUpgradeRing(current: number, target: number, unlocked: boolean): SVGSVGElement {
+  const svg = svgEl("svg", { viewBox: "0 0 64 64", class: "upgrade-ring-svg", "aria-hidden": "true" }) as SVGSVGElement;
+  const fraction = Math.min(1, Math.max(0, current / Math.max(1, target)));
+  const dashOffset = (RING_CIRCUMFERENCE * (1 - fraction)).toFixed(2);
+  svg.append(
+    svgEl("circle", { class: "upgrade-ring-track", cx: "32", cy: "32", r: String(RING_RADIUS) }),
+    svgEl("circle", {
+      class: unlocked ? "upgrade-ring-fill unlocked" : "upgrade-ring-fill",
+      cx: "32",
+      cy: "32",
+      r: String(RING_RADIUS),
+      "stroke-dasharray": RING_CIRCUMFERENCE.toFixed(2),
+      "stroke-dashoffset": dashOffset,
+    }),
+  );
+  return svg;
+}
+
+// Unified controller for Drift's Title Screen and spatial floating game menus.
 export class Overlays {
   readonly #host: OverlayHost;
   readonly #titleEl = el("overlay-title");
   readonly #titleMenu = el("title-menu");
   readonly #titleMeta = el("title-world-meta");
   readonly #titleContinue = el<HTMLButtonElement>("title-continue");
+  readonly #titleContinueLabel = this.#titleContinue.querySelector(".title-label") as HTMLElement;
 
   readonly #deckEl = el("overlay-deck");
   readonly #deckShell = el("deck-shell");
-  readonly #deckSectorTag = el("deck-sector-tag");
   readonly #deckTabs = el("deck-tabs");
   readonly #deckResume = el<HTMLButtonElement>("deck-resume");
   readonly #deckHints = el("deck-hints");
@@ -111,7 +130,7 @@ export class Overlays {
   readonly #codexMilestones = el("codex-milestones");
 
   readonly #pauseWorldName = el("pause-world-name");
-  readonly #settingQualityVal = el("setting-quality-val");
+  readonly #qualityGroup = el("setting-quality-group");
   readonly #settingFov = el<HTMLInputElement>("setting-fov");
   readonly #settingFovVal = el("setting-fov-val");
   readonly #settingSens = el<HTMLInputElement>("setting-sens");
@@ -120,7 +139,6 @@ export class Overlays {
   readonly #settingVolVal = el("setting-vol-val");
   readonly #settingInvertY = el<HTMLButtonElement>("setting-invert-y");
   readonly #settingPull = el<HTMLButtonElement>("setting-pull");
-  readonly #settingInfoTitle = el("setting-info-title");
   readonly #settingInfoDesc = el("setting-info-desc");
 
   readonly #starMap: StarMapOverlay;
@@ -139,6 +157,7 @@ export class Overlays {
       canvas: el<HTMLCanvasElement>("map-canvas"),
       hoverTip: el("map-hover-tip"),
       inspector: el("map-inspector"),
+      selectedCard: el("map-selected-card"),
       rangeNote: el("map-range-note"),
       tabSector: el<HTMLButtonElement>("map-tab-sector"),
       tabSystem: el<HTMLButtonElement>("map-tab-system"),
@@ -190,6 +209,7 @@ export class Overlays {
     this.#deckEl.classList.toggle("open", showDeck);
     this.#deckEl.setAttribute("aria-hidden", String(!showDeck));
     this.#deckShell.classList.toggle("live-preview", kind === "pause");
+    this.#deckShell.classList.toggle("map-mode", kind === "map");
 
     for (const [panelKind, node] of Object.entries(this.#panels) as [DeckPanelKind, HTMLElement][]) {
       const visible = kind === panelKind;
@@ -270,7 +290,6 @@ export class Overlays {
   }
 
   #wireEvents(): void {
-    // Title screen menu + vertical keyboard navigation.
     this.#titleContinue.addEventListener("click", () => this.open("none"));
     el("title-worlds").addEventListener("click", () => {
       this.#titleOrigin = true;
@@ -298,14 +317,12 @@ export class Overlays {
       items[next]?.focus();
     });
 
-    // Flight Canopy micro-key triggers.
     el("btn-hud-map").addEventListener("click", () => this.toggle("map"));
     el("btn-hud-codex").addEventListener("click", () => this.toggle("codex"));
     el("btn-hud-pause").addEventListener("click", () => this.toggle("pause"));
     el("btn-hud-help").addEventListener("click", () => this.toggle("help"));
     el("hud-audio").addEventListener("click", () => this.#host.onToggleMute());
 
-    // Ship Computer Deck switcher & footer.
     this.#deckTabs.addEventListener("click", (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-deck]");
       const target = btn?.dataset["deck"] as DeckPanelKind | undefined;
@@ -322,7 +339,6 @@ export class Overlays {
     });
     this.#deckAudioToggle.addEventListener("click", () => this.#host.onToggleMute());
 
-    // Worlds & Seeds form.
     el("world-random-seed").addEventListener("click", () => {
       this.#worldNewSeed.value = String(randomSeed(Math.random));
       this.#worldSeedError.textContent = "";
@@ -356,7 +372,6 @@ export class Overlays {
       this.open("none");
     });
 
-    // Codex search & category tabs.
     this.#codexSearch.addEventListener("input", () => {
       this.#codexQuery = this.#codexSearch.value.trim().toLowerCase();
       this.#renderCodex();
@@ -368,13 +383,12 @@ export class Overlays {
         return;
       }
       this.#codexFilter = tab;
-      for (const btn of this.#codexTabs.querySelectorAll<HTMLButtonElement>(".subtab")) {
+      for (const btn of this.#codexTabs.querySelectorAll<HTMLButtonElement>(".filter-link")) {
         btn.classList.toggle("active", btn === target);
       }
       this.#renderCodex();
     });
 
-    // Systems & Settings controls.
     el("pause-title").addEventListener("click", () => this.open("title"));
     el("setting-reset").addEventListener("click", () => {
       const defaults = { ...DEFAULT_SETTINGS };
@@ -382,16 +396,15 @@ export class Overlays {
       this.#renderPause();
     });
 
-    const stepQuality = (delta: number): void => {
-      const current = this.#host.getSettings();
-      const idx = QUALITY_ORDER.indexOf(current.quality);
-      const nextIdx = (idx + delta + QUALITY_ORDER.length) % QUALITY_ORDER.length;
-      const nextQuality = QUALITY_ORDER[nextIdx]!;
-      this.#settingQualityVal.textContent = nextQuality.toUpperCase();
-      this.#host.onSettingsChange({ ...current, quality: nextQuality });
-    };
-    el("setting-quality-prev").addEventListener("click", () => stepQuality(-1));
-    el("setting-quality-next").addEventListener("click", () => stepQuality(1));
+    this.#qualityGroup.addEventListener("click", (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-quality]");
+      const quality = btn?.dataset["quality"] as QualityPreset | undefined;
+      if (!quality) {
+        return;
+      }
+      this.#syncQualityPills(quality);
+      this.#host.onSettingsChange({ ...this.#host.getSettings(), quality });
+    });
 
     const pushSliderSettings = (): void => {
       const current = this.#host.getSettings();
@@ -421,21 +434,18 @@ export class Overlays {
       this.#host.onSettingsChange(next);
     });
 
-    // Parameter focus / hover description inspection pane.
     for (const row of el("setting-rows").querySelectorAll<HTMLElement>(".setting-item")) {
-      const activateDescription = (): void => {
+      const showHelp = (): void => {
         for (const item of el("setting-rows").querySelectorAll(".setting-item")) {
           item.classList.toggle("active", item === row);
         }
-        const title = row.dataset["title"];
         const desc = row.dataset["desc"];
-        if (title && desc) {
-          this.#settingInfoTitle.textContent = title;
+        if (desc) {
           this.#settingInfoDesc.textContent = desc;
         }
       };
-      row.addEventListener("mouseenter", activateDescription);
-      row.addEventListener("focusin", activateDescription);
+      row.addEventListener("mouseenter", showHelp);
+      row.addEventListener("focusin", showHelp);
     }
 
     this.#deckEl.addEventListener("click", (event) => {
@@ -446,22 +456,19 @@ export class Overlays {
   }
 
   #renderDeckChrome(kind: DeckPanelKind): void {
-    const world = this.#host.getWorld();
-    this.#deckSectorTag.textContent =
-      world.name === `Universe ${world.seed}` ? `SECTOR ${world.seed}` : `${world.name.toUpperCase()} · ${world.seed}`;
     this.#deckResume.innerHTML = this.#titleOrigin ? "Back <kbd>Esc</kbd>" : "Resume <kbd>Esc</kbd>";
     this.#deckHints.textContent = DECK_HINTS[kind];
     const muted = this.#host.isMuted();
-    this.#deckAudioToggle.innerHTML = muted ? "AUDIO: MUTED <kbd>M</kbd>" : "AUDIO: ON <kbd>M</kbd>";
+    this.#deckAudioToggle.innerHTML = muted ? "Muted · <kbd>M</kbd>" : "Sound on · <kbd>M</kbd>";
     this.#deckAudioToggle.classList.toggle("muted-state", muted);
   }
 
   #renderTitle(): void {
     const world = this.#host.getWorld();
-    const milestones = evaluateMilestones(world.entries);
     const hasProgress = Boolean(world.shipPosition) || world.entries.length > 0;
-    this.#titleContinue.textContent = hasProgress ? "Continue Flight" : "Launch Expedition";
-    this.#titleMeta.textContent = `SECTOR ${world.seed} · ${world.entries.length} CATALOGED · ${milestones.unlockedCount}/${milestones.milestones.length} MODULES`;
+    this.#titleContinueLabel.textContent = hasProgress ? "Continue" : "Launch";
+    this.#titleMeta.textContent =
+      world.entries.length > 0 ? `Seed ${world.seed} · ${world.entries.length} discovered` : `Seed ${world.seed}`;
   }
 
   #renderWorlds(): void {
@@ -470,8 +477,8 @@ export class Overlays {
     this.#worldsList.textContent = "";
     if (worlds.length === 0) {
       const empty = document.createElement("p");
-      empty.className = "section-note";
-      empty.textContent = "No saved sectors yet. Chart one on the right to launch.";
+      empty.className = "menu-lead";
+      empty.textContent = "No saved worlds yet. Create one on the right to launch.";
       this.#worldsList.appendChild(empty);
       return;
     }
@@ -517,12 +524,12 @@ export class Overlays {
         actions.className = "world-actions";
         const saveBtn = document.createElement("button");
         saveBtn.type = "button";
-        saveBtn.className = "deck-btn primary";
+        saveBtn.className = "game-pill primary";
         saveBtn.textContent = "Save";
         saveBtn.addEventListener("click", commit);
         const cancelBtn = document.createElement("button");
         cancelBtn.type = "button";
-        cancelBtn.className = "deck-btn subtle";
+        cancelBtn.className = "game-pill subtle";
         cancelBtn.textContent = "Cancel";
         cancelBtn.addEventListener("click", () => {
           this.#renamingWorldId = null;
@@ -540,18 +547,16 @@ export class Overlays {
 
       const nameLine = document.createElement("div");
       nameLine.className = "world-name";
+      const dot = document.createElement("span");
+      dot.className = world.id === current.id ? "world-dot active" : "world-dot";
+      dot.setAttribute("aria-hidden", "true");
       const titleSpan = document.createElement("span");
       titleSpan.textContent = world.name;
-      nameLine.appendChild(titleSpan);
-      if (world.id === current.id) {
-        const badge = document.createElement("span");
-        badge.className = "world-active-tag";
-        badge.textContent = "ACTIVE";
-        nameLine.appendChild(badge);
-      }
+      nameLine.append(dot, titleSpan);
+
       const sub = document.createElement("div");
       sub.className = "world-sub";
-      sub.textContent = `SEED ${world.seed} · ${world.entries.length} CATALOGED`;
+      sub.textContent = `Seed ${world.seed} · ${world.entries.length} discovered`;
       info.append(nameLine, sub);
 
       const actions = document.createElement("div");
@@ -560,7 +565,7 @@ export class Overlays {
       if (world.id !== current.id) {
         const loadBtn = document.createElement("button");
         loadBtn.type = "button";
-        loadBtn.className = "deck-btn primary";
+        loadBtn.className = "game-pill primary";
         loadBtn.textContent = "Load";
         loadBtn.addEventListener("click", () => {
           this.#host.onSelectWorld(world);
@@ -571,7 +576,7 @@ export class Overlays {
 
       const renameBtn = document.createElement("button");
       renameBtn.type = "button";
-      renameBtn.className = "deck-btn subtle";
+      renameBtn.className = "game-pill subtle";
       renameBtn.textContent = "Rename";
       renameBtn.addEventListener("click", () => {
         this.#renamingWorldId = world.id;
@@ -580,19 +585,19 @@ export class Overlays {
 
       const shareBtn = document.createElement("button");
       shareBtn.type = "button";
-      shareBtn.className = "deck-btn subtle";
-      shareBtn.textContent = "Copy Link";
+      shareBtn.className = "game-pill subtle";
+      shareBtn.textContent = "Copy link";
       shareBtn.addEventListener("click", () => {
         this.#host.onShareSeed(world.seed);
         shareBtn.textContent = "Copied";
         window.setTimeout(() => {
-          shareBtn.textContent = "Copy Link";
+          shareBtn.textContent = "Copy link";
         }, 1600);
       });
 
       const deleteBtn = document.createElement("button");
       deleteBtn.type = "button";
-      deleteBtn.className = "deck-btn danger";
+      deleteBtn.className = "game-pill danger";
       deleteBtn.textContent = "Delete";
       deleteBtn.disabled = worlds.length <= 1;
       deleteBtn.addEventListener("click", () => {
@@ -609,55 +614,46 @@ export class Overlays {
   #renderCodex(): void {
     const world = this.#host.getWorld();
     const evaluation = evaluateMilestones(world.entries);
-    this.#codexSummary.textContent = `${world.entries.length} RECORDED · ${evaluation.unlockedCount}/${evaluation.milestones.length} MODULES`;
-
     const isMilestones = this.#codexFilter === "milestones";
+    this.#codexSummary.textContent = isMilestones
+      ? `${evaluation.unlockedCount} of ${evaluation.milestones.length} unlocked`
+      : `${world.entries.length} discovered`;
+
     this.#codexBody.classList.toggle("milestones-mode", isMilestones);
     this.#codexList.classList.toggle("hidden", isMilestones);
     this.#codexDetail.classList.toggle("hidden", isMilestones);
     this.#codexMilestones.classList.toggle("hidden", !isMilestones);
-    this.#codexSearch.disabled = isMilestones;
+    this.#codexSearch.classList.toggle("hidden", isMilestones);
 
     if (isMilestones) {
       this.#codexMilestones.textContent = "";
       for (const m of evaluation.milestones) {
-        const card = document.createElement("div");
-        card.className = "module-card";
-        card.classList.toggle("unlocked", m.unlocked);
+        const node = document.createElement("div");
+        node.className = m.unlocked ? "upgrade-node unlocked" : "upgrade-node";
 
-        const head = document.createElement("div");
-        head.className = "module-head";
-        const code = document.createElement("span");
-        code.className = "module-code";
-        code.textContent = MODULE_CODES[m.id] ?? "SYS-MOD";
-        const status = document.createElement("span");
-        status.className = "module-status";
-        status.textContent = m.unlocked ? "ONLINE" : `${m.current} / ${m.target}`;
-        head.append(code, status);
+        const ringWrap = document.createElement("div");
+        ringWrap.className = "upgrade-ring-wrap";
+        ringWrap.appendChild(createUpgradeRing(m.current, m.target, m.unlocked));
+        const ringNum = document.createElement("span");
+        ringNum.className = "upgrade-ring-label";
+        ringNum.textContent = m.unlocked ? "✓" : `${m.current}/${m.target}`;
+        ringWrap.appendChild(ringNum);
 
+        const copy = document.createElement("div");
+        copy.className = "upgrade-copy";
         const title = document.createElement("div");
-        title.className = "module-title";
+        title.className = "upgrade-title";
         title.textContent = m.title;
-
         const desc = document.createElement("div");
-        desc.className = "module-desc";
+        desc.className = "upgrade-desc";
         desc.textContent = m.description;
-
-        const ticks = document.createElement("div");
-        ticks.className = "module-ticks";
-        const filledCount = Math.round((m.current / Math.max(1, m.target)) * 10);
-        for (let i = 0; i < 10; i++) {
-          const seg = document.createElement("span");
-          seg.className = i < filledCount ? "tick filled" : "tick";
-          ticks.appendChild(seg);
-        }
-
         const reward = document.createElement("div");
-        reward.className = "module-reward";
+        reward.className = "upgrade-reward";
         reward.textContent = m.reward;
+        copy.append(title, desc, reward);
 
-        card.append(head, title, desc, ticks, reward);
-        this.#codexMilestones.appendChild(card);
+        node.append(ringWrap, copy);
+        this.#codexMilestones.appendChild(node);
       }
       return;
     }
@@ -690,22 +686,22 @@ export class Overlays {
       const empty = document.createElement("div");
       empty.className = "codex-empty";
       const msg = document.createElement("p");
-      msg.className = "section-note";
+      msg.className = "menu-lead";
       msg.textContent =
         world.entries.length === 0
-          ? "No celestial bodies cataloged yet. Lock any target with T and close within scanner range."
-          : "No survey records match the active filter.";
+          ? "Nothing discovered yet. Lock any target with T and close within scanner range."
+          : "No discoveries match that filter.";
       empty.appendChild(msg);
       if (world.entries.length > 0) {
         const clearBtn = document.createElement("button");
         clearBtn.type = "button";
-        clearBtn.className = "deck-btn subtle";
-        clearBtn.textContent = "Clear Filters";
+        clearBtn.className = "game-pill subtle";
+        clearBtn.textContent = "Show all";
         clearBtn.addEventListener("click", () => {
           this.#codexFilter = "all";
           this.#codexQuery = "";
           this.#codexSearch.value = "";
-          for (const btn of this.#codexTabs.querySelectorAll<HTMLButtonElement>(".subtab")) {
+          for (const btn of this.#codexTabs.querySelectorAll<HTMLButtonElement>(".filter-link")) {
             btn.classList.toggle("active", btn.dataset["tab"] === "all");
           }
           this.#renderCodex();
@@ -723,6 +719,10 @@ export class Overlays {
       if (entry.id === this.#selectedEntryId) {
         btn.classList.add("active");
       }
+      const dot = document.createElement("span");
+      dot.className = `body-dot ${entry.kind}`;
+      dot.setAttribute("aria-hidden", "true");
+
       const main = document.createElement("div");
       main.className = "codex-item-main";
       const title = document.createElement("div");
@@ -732,7 +732,7 @@ export class Overlays {
       sub.className = "codex-item-sub";
       sub.textContent = entry.summary;
       main.append(title, sub);
-      btn.appendChild(main);
+      btn.append(dot, main);
 
       if (entry.bookmarked) {
         const star = document.createElement("span");
@@ -761,9 +761,6 @@ export class Overlays {
 
     const titleWrap = document.createElement("div");
     titleWrap.className = "codex-hero-copy";
-    const stamp = document.createElement("div");
-    stamp.className = "codex-stamp";
-    stamp.textContent = `SURVEY // ${selected.kind.replace("-", " ").toUpperCase()}`;
     const title = document.createElement("h3");
     title.className = "codex-entry-title";
     title.textContent = selected.name;
@@ -773,14 +770,14 @@ export class Overlays {
     const tags = document.createElement("div");
     tags.className = "codex-tags";
     tags.textContent = selected.tags.join(" · ");
-    titleWrap.append(stamp, title, summary, tags);
+    titleWrap.append(title, summary, tags);
     hero.append(plateCanvas, titleWrap);
 
     const mapCtx = this.#host.getMapContext();
     const distMetres = Math.hypot(...offsetTo(mapCtx.position, selected.ly));
     const grid = document.createElement("div");
     grid.className = "telemetry-grid";
-    const allMetrics = [...selected.metrics, { label: "Sector Distance", value: formatDistance(distMetres) }];
+    const allMetrics = [...selected.metrics, { label: "Distance", value: formatDistance(distMetres) }];
     for (const metric of allMetrics) {
       const cell = document.createElement("div");
       cell.className = "telemetry-cell";
@@ -800,19 +797,19 @@ export class Overlays {
     noteHead.className = "codex-note-head";
     const noteLabel = document.createElement("label");
     noteLabel.htmlFor = "codex-note-input";
-    noteLabel.textContent = "CAPTAIN'S FIELD LOG";
+    noteLabel.textContent = "Field notes";
     const noteStatus = document.createElement("span");
     noteStatus.className = "codex-note-status";
     noteHead.append(noteLabel, noteStatus);
 
     const noteInput = document.createElement("textarea");
     noteInput.id = "codex-note-input";
-    noteInput.placeholder = "Record surface landmarks, eclipse angles, or approach bearings...";
+    noteInput.placeholder = "Record landmarks, eclipse angles, or approach bearings...";
     noteInput.value = selected.note;
     let noteTimer: number | null = null;
     noteInput.addEventListener("input", () => {
       this.#host.onUpdateNote(selected.id, noteInput.value);
-      noteStatus.textContent = "LOG UPDATED";
+      noteStatus.textContent = "Saved";
       if (noteTimer !== null) {
         window.clearTimeout(noteTimer);
       }
@@ -824,34 +821,34 @@ export class Overlays {
 
     const actions = document.createElement("div");
     actions.className = "codex-actions";
+    const flyBtn = document.createElement("button");
+    flyBtn.type = "button";
+    flyBtn.className = "game-pill primary";
+    flyBtn.textContent = "Fly there";
+    flyBtn.addEventListener("click", () => {
+      this.#host.onPlotCodexEntry(selected, true);
+      this.open("none");
+    });
+
+    const plotBtn = document.createElement("button");
+    plotBtn.type = "button";
+    plotBtn.className = "game-pill subtle";
+    plotBtn.textContent = "Lock target";
+    plotBtn.addEventListener("click", () => {
+      this.#host.onPlotCodexEntry(selected, false);
+      this.open("none");
+    });
+
     const bookmarkBtn = document.createElement("button");
     bookmarkBtn.type = "button";
-    bookmarkBtn.className = "deck-btn subtle";
+    bookmarkBtn.className = "game-pill subtle";
     bookmarkBtn.textContent = selected.bookmarked ? "★ Bookmarked" : "Bookmark";
     bookmarkBtn.addEventListener("click", () => {
       this.#host.onToggleBookmark(selected.id);
       this.#renderCodex();
     });
 
-    const plotBtn = document.createElement("button");
-    plotBtn.type = "button";
-    plotBtn.className = "deck-btn subtle";
-    plotBtn.textContent = "Plot Target";
-    plotBtn.addEventListener("click", () => {
-      this.#host.onPlotCodexEntry(selected, false);
-      this.open("none");
-    });
-
-    const flyBtn = document.createElement("button");
-    flyBtn.type = "button";
-    flyBtn.className = "deck-btn primary";
-    flyBtn.textContent = "Plot & Fly";
-    flyBtn.addEventListener("click", () => {
-      this.#host.onPlotCodexEntry(selected, true);
-      this.open("none");
-    });
-
-    actions.append(bookmarkBtn, plotBtn, flyBtn);
+    actions.append(flyBtn, plotBtn, bookmarkBtn);
     this.#codexDetail.append(hero, grid, noteWrap, actions);
   }
 
@@ -859,8 +856,8 @@ export class Overlays {
     const world = this.#host.getWorld();
     const settings = this.#host.getSettings();
     this.#pauseWorldName.textContent =
-      world.name === `Universe ${world.seed}` ? `SECTOR ${world.seed}` : `${world.name} · SEED ${world.seed}`;
-    this.#settingQualityVal.textContent = settings.quality.toUpperCase();
+      world.name === `Universe ${world.seed}` ? `Seed ${world.seed}` : `${world.name} · Seed ${world.seed}`;
+    this.#syncQualityPills(settings.quality);
     this.#settingFov.value = String(settings.fov);
     this.#settingSens.value = String(settings.mouseSensitivity);
     this.#settingVol.value = String(Math.round(settings.masterVolume * 100));
@@ -869,15 +866,20 @@ export class Overlays {
     this.#syncSettingLabels(settings);
   }
 
+  #syncQualityPills(quality: QualityPreset): void {
+    for (const btn of this.#qualityGroup.querySelectorAll<HTMLButtonElement>("[data-quality]")) {
+      btn.classList.toggle("active", btn.dataset["quality"] === quality);
+    }
+  }
+
   #syncToggle(btn: HTMLButtonElement, on: boolean): void {
-    btn.textContent = on ? "ON" : "OFF";
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-checked", String(on));
   }
 
   #syncSettingLabels(settings: Settings): void {
     this.#settingFovVal.textContent = `${Math.round(settings.fov)}°`;
-    this.#settingSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}x`;
+    this.#settingSensVal.textContent = `${settings.mouseSensitivity.toFixed(1)}×`;
     this.#settingVolVal.textContent = `${Math.round(settings.masterVolume * 100)}%`;
     updateRangeFill(this.#settingFov);
     updateRangeFill(this.#settingSens);

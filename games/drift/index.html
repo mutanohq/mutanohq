@@ -16,19 +16,19 @@
         <div id="hud-gravity-head" class="gravity-head"></div>
         <div class="gravity-grid">
           <div class="grav-cell">
-            <span class="grav-label">HORIZON</span>
+            <span class="grav-label">Horizon</span>
             <span id="hud-grav-horizon" class="grav-value"></span>
           </div>
           <div class="grav-cell">
-            <span class="grav-label">SURFACE G</span>
+            <span class="grav-label">Surface gravity</span>
             <span id="hud-grav-force" class="grav-value"></span>
           </div>
           <div class="grav-cell">
-            <span class="grav-label">TIDAL SHEAR</span>
+            <span class="grav-label">Tidal shear</span>
             <span id="hud-grav-tide" class="grav-value"></span>
           </div>
           <div class="grav-cell">
-            <span class="grav-label">CLOCK RATE</span>
+            <span class="grav-label">Clock rate</span>
             <span id="hud-grav-clock" class="grav-value"></span>
           </div>
         </div>
@@ -39,8 +39,8 @@
           <div class="avionics-readout left">
             <div id="hud-speed" class="speed-value">0 m/s</div>
             <div class="throttle-sub">
-              <span id="hud-throttle-pct" class="mono">0%</span>
-              <span id="hud-drive-state" class="drive-state">NORMAL</span>
+              <span id="hud-throttle-pct">0%</span>
+              <span id="hud-drive-state" class="drive-state">Normal</span>
             </div>
           </div>
           <svg class="arc-svg" viewBox="0 0 64 200" width="64" height="200">
@@ -73,9 +73,9 @@
             />
           </svg>
           <div class="avionics-readout right">
-            <div id="hud-mode" class="mode-value">MANUAL · CHASE</div>
+            <div id="hud-mode" class="mode-value">Manual · Chase</div>
             <div id="hud-env-flag" class="env-flag hidden"></div>
-            <div id="hud-mute-flag" class="mute-flag hidden">AUDIO MUTED</div>
+            <div id="hud-mute-flag" class="mute-flag hidden">Audio muted</div>
           </div>
         </div>
       </div>
@@ -83,9 +83,9 @@
       <div id="hud-target" class="target">
         <div class="bracket">
           <svg class="reticle" viewBox="0 0 40 40" aria-hidden="true">
-            <path class="corners" d="M10 4H4V10M30 4H36V10M4 30V36H10M30 36H36V30" />
-            <circle class="scan-track" cx="20" cy="20" r="16" />
-            <circle id="hud-scan-arc" class="scan-arc" cx="20" cy="20" r="16" />
+            <circle class="reticle-ring" cx="20" cy="20" r="17" />
+            <circle class="scan-track" cx="20" cy="20" r="17" />
+            <circle id="hud-scan-arc" class="scan-arc" cx="20" cy="20" r="17" />
           </svg>
           <svg id="hud-edge-arrow" class="edge-arrow" viewBox="0 0 14 14" aria-hidden="true">
             <polygon points="14,7 5,3 7.5,7 5,11" />
@@ -101,7 +101,7 @@
 
       <div id="hud-deck-bar" class="hud-deck-bar">
         <div class="nearest-wrap">
-          <span class="deck-micro-label">NEAREST</span>
+          <span class="deck-micro-label">Nearest</span>
           <span id="hud-nearest" class="nearest-val">—</span>
         </div>
 
@@ -115,10 +115,10 @@
           </svg>
         </div>
 
-        <nav id="hud-quick-keys" class="hud-quick-keys" aria-label="Ship deck shortcuts">
+        <nav id="hud-quick-keys" class="hud-quick-keys" aria-label="Menu shortcuts">
           <button id="btn-hud-map" type="button" class="micro-key">
             <kbd>N</kbd>
-            Chart
+            Map
           </button>
           <button id="btn-hud-codex" type="button" class="micro-key">
             <kbd>K</kbd>
@@ -126,7 +126,7 @@
           </button>
           <button id="btn-hud-pause" type="button" class="micro-key">
             <kbd>Esc</kbd>
-            Deck
+            Menu
           </button>
           <button id="hud-audio" type="button" class="micro-key">
             <kbd>M</kbd>
@@ -140,13 +140,13 @@
       </div>
 
       <div id="hud-hint" class="hint">
-        Click viewport to steer ·
+        Click to steer ·
         <kbd>W</kbd>
         /
         <kbd>S</kbd>
         throttle ·
         <kbd>Space</kbd>
-        Pulse ·
+        pulse ·
         <kbd>T</kbd>
         target ·
         <kbd>H</kbd>
@@ -154,387 +154,341 @@
       </div>
     </div>
 
-    <!-- Cinematic discovery & milestone survey banner -->
+    <!-- Floating discovery & upgrade banner -->
     <div id="hud-banner" class="hud-banner" role="status" aria-live="polite">
-      <div id="hud-banner-rule" class="banner-rule"></div>
-      <div id="hud-banner-eyebrow" class="banner-eyebrow"></div>
+      <div id="hud-banner-eyebrow" class="banner-subhead"></div>
       <div id="hud-banner-title" class="banner-title"></div>
       <div id="hud-banner-sub" class="banner-sub"></div>
     </div>
 
-    <!-- Utility action toast (Undo / Seed link / Reach alerts) -->
+    <!-- Subtle action toast (Undo / Copy link / Reach notice) -->
     <div id="hud-toast" class="toast" role="status" aria-live="polite">
       <div class="toast-copy">
         <div id="hud-toast-title" class="toast-title"></div>
         <div id="hud-toast-subtitle" class="toast-sub"></div>
       </div>
-      <button id="hud-toast-action" type="button" class="deck-btn subtle hidden"></button>
+      <button id="hud-toast-action" type="button" class="game-pill subtle hidden"></button>
     </div>
 
-    <!-- Monumental bottom-left architectural Title Screen -->
+    <!-- Title screen over live space -->
     <section id="overlay-title" class="overlay overlay-title" aria-label="Drift title screen" aria-hidden="true">
       <div class="title-stack">
-        <div id="title-world-meta" class="title-stamp"></div>
-        <h1>DRIFT</h1>
-        <div class="title-rule" aria-hidden="true"></div>
+        <h1>Drift</h1>
         <nav id="title-menu" class="title-menu" aria-label="Main menu">
-          <button id="title-continue" type="button" class="title-item">Launch Expedition</button>
-          <button id="title-worlds" type="button" class="title-item">Saved Sectors</button>
-          <button id="title-settings" type="button" class="title-item">Systems &amp; Settings</button>
-          <button id="title-controls" type="button" class="title-item">Flight Controls</button>
+          <button id="title-continue" type="button" class="title-item">
+            <span class="orb-dot" aria-hidden="true"></span>
+            <span class="title-label">Launch</span>
+          </button>
+          <button id="title-worlds" type="button" class="title-item">
+            <span class="orb-dot" aria-hidden="true"></span>
+            <span class="title-label">Worlds</span>
+          </button>
+          <button id="title-settings" type="button" class="title-item">
+            <span class="orb-dot" aria-hidden="true"></span>
+            <span class="title-label">Settings</span>
+          </button>
+          <button id="title-controls" type="button" class="title-item">
+            <span class="orb-dot" aria-hidden="true"></span>
+            <span class="title-label">Controls</span>
+          </button>
         </nav>
       </div>
+      <div id="title-world-meta" class="title-world-whisper"></div>
     </section>
 
-    <!-- Unified Ship Computer Deck -->
+    <!-- Floating borderless game menus -->
     <section
       id="overlay-deck"
       class="overlay overlay-deck"
       role="dialog"
       aria-modal="true"
-      aria-label="Ship Computer Deck"
+      aria-label="Ship navigation and log"
       aria-hidden="true"
     >
       <div id="deck-shell" class="deck-shell" tabindex="-1">
-        <header class="deck-topbar">
-          <div id="deck-sector-tag" class="deck-sector-tag"></div>
-          <nav id="deck-tabs" class="deck-tabs" role="tablist" aria-label="Ship deck subsystems">
-            <button type="button" class="deck-tab" data-deck="map">
-              Star Chart
-              <kbd>N</kbd>
-            </button>
-            <button type="button" class="deck-tab" data-deck="codex">
-              Codex
-              <kbd>K</kbd>
-            </button>
-            <button type="button" class="deck-tab" data-deck="worlds">Sectors</button>
-            <button type="button" class="deck-tab" data-deck="pause">
-              Systems
-              <kbd>Esc</kbd>
-            </button>
-            <button type="button" class="deck-tab" data-deck="help">
-              Controls
-              <kbd>?</kbd>
-            </button>
-          </nav>
-          <button id="deck-resume" type="button" class="deck-btn primary">
-            Resume
-            <kbd>Esc</kbd>
-          </button>
-        </header>
+        <nav id="deck-tabs" class="deck-nav" role="tablist" aria-label="Game screens">
+          <button type="button" class="deck-nav-item" data-deck="map">Star Map</button>
+          <button type="button" class="deck-nav-item" data-deck="codex">Codex</button>
+          <button type="button" class="deck-nav-item" data-deck="worlds">Worlds</button>
+          <button type="button" class="deck-nav-item" data-deck="pause">Settings</button>
+          <button type="button" class="deck-nav-item" data-deck="help">Controls</button>
+        </nav>
 
-        <main class="deck-viewport">
-          <!-- STAR CHART PANEL -->
-          <section id="panel-map" class="deck-panel" aria-labelledby="map-title" hidden>
-            <div class="panel-subheader">
-              <div>
-                <h2 id="map-title" class="sr-only">Star Chart</h2>
-                <span id="map-range-note" class="subheader-meta"></span>
+        <button id="deck-resume" type="button" class="deck-close-pill">
+          Resume
+          <kbd>Esc</kbd>
+        </button>
+
+        <main class="deck-stage">
+          <!-- STAR MAP (Full-bleed canvas with floating controls & target card) -->
+          <section id="panel-map" class="deck-panel panel-map" aria-labelledby="map-title" hidden>
+            <h2 id="map-title" class="sr-only">Star Map</h2>
+            <canvas id="map-canvas" class="map-canvas"></canvas>
+            <div id="map-hover-tip" class="map-hover-tip hidden"></div>
+
+            <div class="map-floating-controls">
+              <div class="pill-switch-group" role="tablist">
+                <button id="map-tab-sector" type="button" class="seg active">Sector</button>
+                <button id="map-tab-system" type="button" class="seg">This System</button>
               </div>
-              <div class="head-controls">
-                <div id="map-filters" class="seg-group" aria-label="Sector filter">
-                  <button type="button" class="seg active" data-filter="all">All</button>
-                  <button type="button" class="seg" data-filter="star">Stars</button>
-                  <button type="button" class="seg" data-filter="black-hole">Holes</button>
-                  <button type="button" class="seg" data-filter="scanned">Cataloged</button>
-                </div>
-                <div class="seg-group" role="tablist">
-                  <button id="map-tab-sector" type="button" class="seg active">Sector 3D</button>
-                  <button id="map-tab-system" type="button" class="seg">Current System</button>
-                </div>
-                <button id="map-reset-view" type="button" class="deck-btn subtle">Reset View</button>
+              <div id="map-filters" class="pill-switch-group" aria-label="Filter bodies">
+                <button type="button" class="seg active" data-filter="all">All</button>
+                <button type="button" class="seg" data-filter="star">Stars</button>
+                <button type="button" class="seg" data-filter="black-hole">Black holes</button>
+                <button type="button" class="seg" data-filter="scanned">Discovered</button>
               </div>
+              <button id="map-reset-view" type="button" class="game-pill subtle">Reset view</button>
+              <span id="map-range-note" class="map-range-note"></span>
             </div>
-            <div class="map-body">
-              <div class="map-stage">
-                <canvas id="map-canvas" class="map-canvas"></canvas>
-                <div id="map-hover-tip" class="map-hover-tip hidden"></div>
-              </div>
-              <aside id="map-inspector" class="map-inspector" aria-label="Target dossier"></aside>
-            </div>
+
+            <aside id="map-inspector" class="map-floating-left" aria-label="Nearby signals"></aside>
+            <div id="map-selected-card" class="map-selected-card hidden" aria-live="polite"></div>
           </section>
 
-          <!-- DISCOVERY CODEX PANEL -->
-          <section id="panel-codex" class="deck-panel" aria-labelledby="codex-title" hidden>
-            <div class="panel-subheader">
-              <div class="codex-head-left">
-                <h2 id="codex-title" class="sr-only">Discovery Codex</h2>
-                <div id="codex-tabs" class="subtab-bar" role="tablist">
-                  <button type="button" class="subtab active" data-tab="all">All</button>
-                  <button type="button" class="subtab" data-tab="planet">Planets</button>
-                  <button type="button" class="subtab" data-tab="star">Stars</button>
-                  <button type="button" class="subtab" data-tab="black-hole">Black Holes</button>
-                  <button type="button" class="subtab" data-tab="nebula">Nebulae</button>
-                  <button type="button" class="subtab" data-tab="bookmarks">Bookmarks</button>
-                  <button type="button" class="subtab" data-tab="milestones">Instrumentation</button>
-                </div>
+          <!-- DISCOVERY CODEX & UPGRADES -->
+          <section id="panel-codex" class="deck-panel panel-codex" aria-labelledby="codex-title" hidden>
+            <h2 id="codex-title" class="sr-only">Discovery Codex</h2>
+            <div class="codex-toolbar">
+              <div id="codex-tabs" class="codex-filter-row" role="tablist">
+                <button type="button" class="filter-link active" data-tab="all">All</button>
+                <button type="button" class="filter-link" data-tab="planet">Planets</button>
+                <button type="button" class="filter-link" data-tab="star">Stars</button>
+                <button type="button" class="filter-link" data-tab="black-hole">Black holes</button>
+                <button type="button" class="filter-link" data-tab="nebula">Nebulae</button>
+                <button type="button" class="filter-link" data-tab="bookmarks">Bookmarked</button>
+                <button type="button" class="filter-link" data-tab="milestones">Upgrades</button>
               </div>
-              <div class="head-controls">
-                <span id="codex-summary" class="subheader-meta"></span>
+              <div class="codex-search-wrap">
+                <span id="codex-summary" class="codex-count"></span>
                 <input
                   id="codex-search"
                   type="search"
-                  class="search-input"
-                  placeholder="Filter catalog..."
-                  aria-label="Filter codex entries"
+                  class="pill-search"
+                  placeholder="Search discoveries..."
+                  aria-label="Search discoveries"
                 />
               </div>
             </div>
+
             <div id="codex-content" class="codex-body">
               <div id="codex-list" class="codex-list"></div>
               <div id="codex-detail" class="codex-detail"></div>
-              <div id="codex-milestones" class="milestones-ledger hidden"></div>
+              <div id="codex-milestones" class="upgrades-grid hidden"></div>
             </div>
           </section>
 
-          <!-- SAVED SECTORS (WORLDS & SEEDS) PANEL -->
-          <section id="panel-worlds" class="deck-panel" aria-labelledby="worlds-title" hidden>
+          <!-- SAVED WORLDS -->
+          <section id="panel-worlds" class="deck-panel panel-worlds" aria-labelledby="worlds-title" hidden>
             <div class="worlds-layout">
-              <div class="worlds-list-wrap">
-                <div class="section-heading">
-                  <h2 id="worlds-title" class="section-title">Saved Sectors</h2>
-                  <p class="section-note">Codex records, bookmarks, notes, and coordinates save locally per sector.</p>
-                </div>
+              <div class="worlds-list-col">
+                <h2 id="worlds-title" class="menu-display-heading">Saved worlds</h2>
+                <p class="menu-lead">Discoveries, notes, and coordinates save automatically per world.</p>
                 <div id="worlds-list" class="worlds-list"></div>
               </div>
-              <form id="worlds-create-form" class="worlds-create" novalidate>
-                <div class="section-heading">
-                  <h3 class="section-title">Chart New Sector</h3>
-                  <p class="section-note">Initialize a fresh cosmic seed or paste a shared coordinate.</p>
-                </div>
-                <label class="field">
-                  <span class="field-label">Sector Designation</span>
-                  <input id="world-new-name" type="text" maxlength="40" placeholder="Optional label" />
+              <form id="worlds-create-form" class="worlds-create-col" novalidate>
+                <h3 class="menu-display-heading">New world</h3>
+                <p class="menu-lead">Start from a fresh seed or visit one shared by another explorer.</p>
+                <label class="soft-field">
+                  <span class="soft-field-label">World name</span>
+                  <input id="world-new-name" type="text" maxlength="40" placeholder="Optional name" />
                 </label>
-                <label class="field">
-                  <span class="field-label">Seed (0–4294967295)</span>
+                <label class="soft-field">
+                  <span class="soft-field-label">Seed (0–4294967295)</span>
                   <div class="seed-row">
-                    <input id="world-new-seed" type="text" inputmode="numeric" placeholder="Leave blank for random" />
-                    <button id="world-random-seed" type="button" class="deck-btn subtle">Random</button>
+                    <input id="world-new-seed" type="text" inputmode="numeric" placeholder="Random seed if blank" />
+                    <button id="world-random-seed" type="button" class="game-pill subtle">Random</button>
                   </div>
                   <span id="world-seed-error" class="field-error" role="alert"></span>
                 </label>
-                <label class="field">
-                  <span class="field-label">Universe Mode</span>
+                <label class="soft-field">
+                  <span class="soft-field-label">Universe</span>
                   <select id="world-new-mode">
-                    <option value="procedural">Procedural Universe (Infinite Seeded)</option>
-                    <option value="real" disabled>Real Galaxy — Solar System + HYG (Phase 3)</option>
+                    <option value="procedural">Procedural universe (Infinite seeded)</option>
+                    <option value="real" disabled>Real galaxy — Solar System + HYG (Phase 3)</option>
                   </select>
                 </label>
                 <div class="form-submit-row">
-                  <button type="submit" class="deck-btn primary">Create &amp; Launch</button>
+                  <button type="submit" class="game-pill primary">Create &amp; launch</button>
                 </div>
               </form>
             </div>
           </section>
 
-          <!-- SYSTEMS & SETTINGS PANEL -->
-          <section id="panel-pause" class="deck-panel" aria-labelledby="pause-title-heading" hidden>
-            <div class="systems-layout">
-              <div class="systems-list-col">
-                <div class="systems-head">
-                  <div>
-                    <h2 id="pause-title-heading" class="section-title">Systems &amp; Settings</h2>
-                    <p id="pause-world-name" class="section-note"></p>
-                  </div>
-                  <button id="setting-reset" type="button" class="text-action">Reset Defaults</button>
-                </div>
+          <!-- SETTINGS OVER LIVE 3D SPACE -->
+          <section id="panel-pause" class="deck-panel panel-settings" aria-labelledby="pause-title-heading" hidden>
+            <div class="settings-col">
+              <div class="settings-head">
+                <h2 id="pause-title-heading" class="menu-display-heading">Settings</h2>
+                <span id="pause-world-name" class="settings-world-name"></span>
+              </div>
 
-                <div id="setting-rows" class="setting-rows">
-                  <div
-                    class="setting-item"
-                    data-title="Graphics Quality"
-                    data-desc="Adjusts WebGL pixel density, surface shader detail, and post-process bloom intensity over live space."
-                  >
-                    <span class="setting-name">Graphics Quality</span>
-                    <div id="setting-quality-group" class="stepper" role="group" aria-label="Graphics quality">
-                      <button id="setting-quality-prev" type="button" class="stepper-btn" aria-label="Lower quality">
-                        &lsaquo;
-                      </button>
-                      <span id="setting-quality-val" class="stepper-val">MEDIUM</span>
-                      <button id="setting-quality-next" type="button" class="stepper-btn" aria-label="Higher quality">
-                        &rsaquo;
-                      </button>
-                    </div>
-                  </div>
-
-                  <label
-                    class="setting-item"
-                    data-title="Canopy Field of View"
-                    data-desc="Wide angles exaggerate starlight rush during boost and warp; narrow angles amplify planetary scale and dread."
-                  >
-                    <span class="setting-name">Field of View</span>
-                    <span class="setting-control-meter">
-                      <input id="setting-fov" type="range" min="50" max="85" step="1" />
-                      <strong id="setting-fov-val" class="mono">66°</strong>
-                    </span>
-                  </label>
-
-                  <label
-                    class="setting-item"
-                    data-title="Flight Pitch & Yaw Sensitivity"
-                    data-desc="Scales angular thruster response during pointer-locked canopy steering."
-                  >
-                    <span class="setting-name">Mouse Sensitivity</span>
-                    <span class="setting-control-meter">
-                      <input id="setting-sens" type="range" min="0.3" max="2.5" step="0.1" />
-                      <strong id="setting-sens-val" class="mono">1.0x</strong>
-                    </span>
-                  </label>
-
-                  <label
-                    class="setting-item"
-                    data-title="Master Audio Output"
-                    data-desc="Controls the procedural Web Audio synthesizer: interior silence, planetary sub-bass pressure, and horizon dread."
-                  >
-                    <span class="setting-name">Audio Volume</span>
-                    <span class="setting-control-meter">
-                      <input id="setting-vol" type="range" min="0" max="100" step="5" />
-                      <strong id="setting-vol-val" class="mono">75%</strong>
-                    </span>
-                  </label>
-
-                  <div
-                    class="setting-item"
-                    data-title="Invert Pitch Axis"
-                    data-desc="Reverses nose-up and nose-down response for mouse and arrow pitch controls, matching traditional stick flight."
-                  >
-                    <span class="setting-name">Invert Pitch Axis</span>
-                    <button
-                      id="setting-invert-y"
-                      type="button"
-                      class="bracket-toggle"
-                      role="switch"
-                      aria-checked="false"
-                    >
-                      OFF
-                    </button>
-                  </div>
-
-                  <div
-                    class="setting-item"
-                    data-title="Black-Hole Gravity Pull"
-                    data-desc="Applies real radial drift when inside a black hole's outer tidal zone. Toggle with G in flight."
-                  >
-                    <span class="setting-name">
-                      Black-Hole Gravity Pull
-                      <kbd>G</kbd>
-                    </span>
-                    <button id="setting-pull" type="button" class="bracket-toggle" role="switch" aria-checked="true">
-                      ON
-                    </button>
+              <div id="setting-rows" class="setting-rows">
+                <div
+                  class="setting-item active"
+                  data-desc="Adjusts resolution scale, shader detail, and optical bloom live behind this menu."
+                >
+                  <span class="setting-name">Graphics quality</span>
+                  <div id="setting-quality-group" class="pill-switch-group" role="group" aria-label="Graphics quality">
+                    <button type="button" class="seg" data-quality="low">Low</button>
+                    <button type="button" class="seg" data-quality="medium">Medium</button>
+                    <button type="button" class="seg" data-quality="high">High</button>
                   </div>
                 </div>
 
-                <div class="systems-footer-actions">
-                  <button id="pause-title" type="button" class="deck-btn subtle">Return to Title Screen</button>
+                <label
+                  class="setting-item"
+                  data-desc="Wider angles heighten speed rush; narrower angles make planets and moons loom larger."
+                >
+                  <span class="setting-name">Field of view</span>
+                  <span class="slider-wrap">
+                    <input id="setting-fov" type="range" min="50" max="85" step="1" />
+                    <span id="setting-fov-val" class="slider-val">66°</span>
+                  </span>
+                </label>
+
+                <label
+                  class="setting-item"
+                  data-desc="Controls turn sensitivity when steering the ship with mouse lock."
+                >
+                  <span class="setting-name">Mouse sensitivity</span>
+                  <span class="slider-wrap">
+                    <input id="setting-sens" type="range" min="0.3" max="2.5" step="0.1" />
+                    <span id="setting-sens-val" class="slider-val">1.0×</span>
+                  </span>
+                </label>
+
+                <label
+                  class="setting-item"
+                  data-desc="Master gain for ambient void silence, planetary rumble, and scanner chimes."
+                >
+                  <span class="setting-name">Sound volume</span>
+                  <span class="slider-wrap">
+                    <input id="setting-vol" type="range" min="0" max="100" step="5" />
+                    <span id="setting-vol-val" class="slider-val">75%</span>
+                  </span>
+                </label>
+
+                <div
+                  class="setting-item"
+                  data-desc="Reverses vertical pitch so pulling back lifts the nose of the ship."
+                >
+                  <span class="setting-name">Invert pitch</span>
+                  <button id="setting-invert-y" type="button" class="pill-toggle" role="switch" aria-checked="false">
+                    <span class="pill-knob"></span>
+                  </button>
+                </div>
+
+                <div
+                  class="setting-item"
+                  data-desc="Applies real inward gravitational drift when lingering close to a black hole. Toggle with G in flight."
+                >
+                  <span class="setting-name">Black-hole pull</span>
+                  <button id="setting-pull" type="button" class="pill-toggle" role="switch" aria-checked="true">
+                    <span class="pill-knob"></span>
+                  </button>
                 </div>
               </div>
 
-              <aside class="systems-preview-col" aria-live="polite">
-                <div class="preview-info">
-                  <div class="preview-eyebrow">TELEMETRY PARAMETER</div>
-                  <h3 id="setting-info-title" class="preview-title">Graphics Quality</h3>
-                  <p id="setting-info-desc" class="preview-desc">
-                    Adjusts WebGL pixel density, surface shader detail, and post-process bloom intensity over live
-                    space.
-                  </p>
-                </div>
-              </aside>
+              <p id="setting-info-desc" class="setting-helper">
+                Adjusts resolution scale, shader detail, and optical bloom live behind this menu.
+              </p>
+
+              <div class="settings-links">
+                <button id="setting-reset" type="button" class="link-btn">Reset defaults</button>
+                <button id="pause-title" type="button" class="link-btn">Return to title</button>
+              </div>
             </div>
           </section>
 
-          <!-- CONTROLS MATRIX PANEL -->
-          <section id="panel-help" class="deck-panel" aria-labelledby="help-title-heading" hidden>
+          <!-- CONTROLS -->
+          <section id="panel-help" class="deck-panel panel-controls" aria-labelledby="help-title-heading" hidden>
             <div class="controls-wrap">
-              <div class="section-heading">
-                <h2 id="help-title-heading" class="section-title">Flight Deck Controls</h2>
-                <p class="section-note">
-                  Approach within scanner range while holding target lock to catalog any world, star, nebula, or black
-                  hole.
-                </p>
-              </div>
+              <h2 id="help-title-heading" class="menu-display-heading">Controls</h2>
+              <p class="menu-lead">
+                Approach within scanner range while targeting any world, star, nebula, or black hole to log it in your
+                Codex.
+              </p>
               <div class="controls-columns">
-                <div class="controls-group">
-                  <h3 class="controls-group-head">Flight &amp; Propulsion</h3>
+                <div>
+                  <h3 class="controls-col-title">Flight</h3>
                   <dl class="controls-dl">
-                    <dt>Left Click</dt>
+                    <dt>Left click</dt>
                     <dd>
-                      Steer with mouse (
+                      Mouse steering (
                       <kbd>Esc</kbd>
                       releases)
                     </dd>
                     <dt>
-                      Arrows /
+                      Arrows ·
                       <kbd>Q</kbd>
                       <kbd>E</kbd>
                     </dt>
-                    <dd>Manual pitch, yaw &amp; roll</dd>
+                    <dd>Pitch, yaw, and roll</dd>
                     <dt>
                       <kbd>W</kbd>
                       <kbd>S</kbd>
-                      / Wheel
+                      · Wheel
                     </dt>
                     <dd>Throttle 0–100%</dd>
                     <dt><kbd>Shift</kbd></dt>
                     <dd>Boost thrusters</dd>
                     <dt>
                       <kbd>Space</kbd>
-                      /
+                      ·
                       <kbd>Tab</kbd>
                     </dt>
                     <dd>Toggle Pulse Drive</dd>
                     <dt><kbd>X</kbd></dt>
-                    <dd>Cut throttle &amp; full stop</dd>
+                    <dd>Full stop</dd>
                   </dl>
                 </div>
-                <div class="controls-group">
-                  <h3 class="controls-group-head">Navigation &amp; Survey</h3>
+                <div>
+                  <h3 class="controls-col-title">Navigation</h3>
                   <dl class="controls-dl">
                     <dt><kbd>T</kbd></dt>
-                    <dd>Lock body in crosshair</dd>
+                    <dd>Target ahead in crosshair</dd>
                     <dt><kbd>B</kbd></dt>
                     <dd>Target nearest black hole</dd>
                     <dt><kbd>F</kbd></dt>
-                    <dd>Fly to locked target</dd>
+                    <dd>Fly to target</dd>
                     <dt><kbd>J</kbd></dt>
-                    <dd>Engage Interstellar Hyperdrive</dd>
+                    <dd>Hyperdrive jump</dd>
                     <dt><kbd>C</kbd></dt>
-                    <dd>Toggle Auto-Tour</dd>
+                    <dd>Auto-Tour</dd>
                     <dt><kbd>G</kbd></dt>
-                    <dd>Toggle black-hole gravity pull</dd>
+                    <dd>Black-hole pull</dd>
                   </dl>
                 </div>
-                <div class="controls-group">
-                  <h3 class="controls-group-head">Optics &amp; Computer Deck</h3>
+                <div>
+                  <h3 class="controls-col-title">Camera &amp; Menus</h3>
                   <dl class="controls-dl">
                     <dt>
-                      Right Drag /
+                      Right drag ·
                       <kbd>O</kbd>
                     </dt>
                     <dd>Free-orbit camera (wheel zooms)</dd>
                     <dt><kbd>R</kbd></dt>
-                    <dd>Re-center camera behind ship</dd>
+                    <dd>Re-center camera</dd>
                     <dt><kbd>V</kbd></dt>
-                    <dd>Toggle Cockpit / Chase camera</dd>
+                    <dd>Cockpit / Chase view</dd>
                     <dt>
                       <kbd>N</kbd>
-                      /
+                      ·
                       <kbd>K</kbd>
                     </dt>
-                    <dd>Star Chart / Discovery Codex</dd>
+                    <dd>Star Map · Codex</dd>
                     <dt>
                       <kbd>P</kbd>
-                      /
+                      ·
                       <kbd>Esc</kbd>
                     </dt>
-                    <dd>Systems Deck / Resume</dd>
+                    <dd>Settings · Resume</dd>
                     <dt>
                       <kbd>M</kbd>
-                      /
+                      ·
                       <kbd>H</kbd>
                     </dt>
-                    <dd>Mute Audio / Hide Canopy HUD</dd>
+                    <dd>Mute · Hide HUD</dd>
                   </dl>
                 </div>
               </div>
@@ -551,13 +505,13 @@
           </section>
         </main>
 
-        <footer class="deck-footer">
+        <div class="deck-bottom">
           <div id="deck-hints" class="deck-hints"></div>
           <button id="deck-audio-toggle" type="button" class="deck-audio-btn">
-            AUDIO: ON
+            Sound on ·
             <kbd>M</kbd>
           </button>
-        </footer>
+        </div>
       </div>
     </section>
 

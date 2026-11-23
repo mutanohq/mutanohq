@@ -15,28 +15,28 @@ import { STANDARD_GRAVITY } from "./universe/units.ts";
 export type Mode = "manual" | "autopilot" | "wander";
 
 const MODE_LABELS: Readonly<Record<Mode, string>> = {
-  manual: "MANUAL",
-  autopilot: "AUTOPILOT",
-  wander: "AUTO-TOUR",
+  manual: "Manual",
+  autopilot: "Autopilot",
+  wander: "Auto-Tour",
 };
 
 const GEAR_LABELS: Readonly<Record<FlightGear, string>> = {
-  normal: "NORMAL",
-  pulse: "PULSE DRIVE",
-  hyperdrive: "HYPERDRIVE",
+  normal: "Normal",
+  pulse: "Pulse Drive",
+  hyperdrive: "Hyperdrive",
 };
 
 const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
-  chase: "CHASE",
-  orbit: "FREE ORBIT",
-  cockpit: "COCKPIT",
+  chase: "Chase",
+  orbit: "Free Orbit",
+  cockpit: "Cockpit",
 };
 
 const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
   idle: "",
-  charge: "HYPERDRIVE CHARGING",
-  transit: "HYPERDRIVE TRANSIT",
-  exit: "DROPPING FROM HYPERDRIVE",
+  charge: "Hyperdrive charging",
+  transit: "Hyperdrive transit",
+  exit: "Dropping from hyperdrive",
 };
 
 const EDGE_MARGIN = 34;
@@ -49,7 +49,7 @@ const ARC_CX = 52 + Math.sqrt(ARC_RADIUS * ARC_RADIUS - 86 * 86);
 const ARC_CY = 100;
 const ARC_A0 = Math.atan2(86, 52 - ARC_CX);
 const ARC_A1 = Math.PI * 2 + Math.atan2(-86, 52 - ARC_CX);
-const SCAN_CIRCUMFERENCE = 2 * Math.PI * 16;
+const SCAN_CIRCUMFERENCE = 2 * Math.PI * 17;
 
 export interface HudState {
   readonly speed: number;
@@ -235,13 +235,13 @@ export class Hud {
   update(state: HudState, camera: PerspectiveCamera): void {
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
-      this.#throttlePct.textContent = "WARP";
+      this.#throttlePct.textContent = "Warp";
       this.#driveState.textContent = GEAR_LABELS.hyperdrive;
     } else {
       this.#speed.textContent = formatSpeed(state.speed);
       const pct = Math.round(state.throttle * 100);
-      this.#throttlePct.textContent = state.mode === "manual" ? `${pct}%${state.boost ? " BOOST" : ""}` : "AUTO";
-      this.#driveState.textContent = state.boost && state.gear === "normal" ? "BOOST" : GEAR_LABELS[state.gear];
+      this.#throttlePct.textContent = state.mode === "manual" ? `${pct}%${state.boost ? " Boost" : ""}` : "Auto";
+      this.#driveState.textContent = state.boost && state.gear === "normal" ? "Boost" : GEAR_LABELS[state.gear];
     }
 
     const frac = state.warpPhase !== "idle" ? 1 : Math.min(1, Math.max(0, state.throttle));
@@ -261,14 +261,14 @@ export class Hud {
     this.#driveState.classList.toggle("boost", boostTone);
     this.#driveState.classList.toggle("pulse", pulseTone);
 
-    const camLabel = state.cameraMode === "orbit" && state.orbitLocked ? "ORBIT LOCK" : CAMERA_LABELS[state.cameraMode];
+    const camLabel = state.cameraMode === "orbit" && state.orbitLocked ? "Orbit lock" : CAMERA_LABELS[state.cameraMode];
     const modeLabel =
       state.mode === "autopilot" && state.arrived && state.target
-        ? `ORBITING ${nameOf(state.target.body).toUpperCase()}`
+        ? `Orbiting ${nameOf(state.target.body)}`
         : MODE_LABELS[state.mode];
     this.#mode.textContent = `${modeLabel} · ${camLabel}`;
 
-    const envParts = [state.inEclipse ? "ECLIPSE SHADOW" : "", state.limited ? "PROXIMITY LIMIT" : ""].filter(
+    const envParts = [state.inEclipse ? "Eclipse shadow" : "", state.limited ? "Surface proximity" : ""].filter(
       (part) => part.length > 0,
     );
     this.#envFlag.textContent = envParts.join(" · ");
@@ -280,7 +280,7 @@ export class Hud {
 
     this.#nearest.textContent = state.nearest
       ? `${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
-      : "DEEP VOID";
+      : "Deep void";
 
     this.#updateCompass(state, camera);
     this.#updateGravity(state);
@@ -321,10 +321,10 @@ export class Hud {
 
     this.#gravity.classList.add("shown");
     this.#gravity.classList.toggle("critical", radii < 40 || lethal);
-    this.#gravityHead.textContent = `${nameOf(hole).toUpperCase()} · GRAVITY WELL${capturing ? " · PULLING INWARD" : ""}`;
+    this.#gravityHead.textContent = `${nameOf(hole)} · Gravity well${capturing ? " · pulling inward" : ""}`;
     this.#gravHorizon.textContent = `${formatQuantity(radii)} Rs`;
     this.#gravForce.textContent = formatAcceleration(feel.gravity);
-    this.#gravTide.textContent = `${formatAcceleration(feel.stretch)}${lethal ? " · LETHAL" : ""}`;
+    this.#gravTide.textContent = `${formatAcceleration(feel.stretch)}${lethal ? " · Lethal" : ""}`;
     this.#gravClock.textContent = `${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}%`;
   }
 
@@ -337,7 +337,7 @@ export class Hud {
     const distance = Math.hypot(...target.offset);
     let suffix = "";
     if (state.interstellarTarget && state.mode === "manual" && state.warpPhase === "idle") {
-      suffix = " · [J] JUMP";
+      suffix = " · J to jump";
     } else if (state.closingSpeed > 10 && !state.arrived) {
       const eta = formatEta(distance / state.closingSpeed);
       if (eta) {
@@ -355,13 +355,13 @@ export class Hud {
     this.#marker.classList.toggle("scanning", scanning);
     this.#marker.classList.toggle("cataloged", cataloged);
     if (cataloged) {
-      this.#targetScan.textContent = "CATALOGED IN CODEX";
+      this.#targetScan.textContent = "Cataloged in Codex";
     } else if (state.scan.status === "scanning") {
-      this.#targetScan.textContent = `SCANNING ${Math.round(progress * 100)}%`;
+      this.#targetScan.textContent = `Scanning ${Math.round(progress * 100)}%`;
     } else if (state.scan.status === "out-of-range") {
-      this.#targetScan.textContent = `CLOSE TO ${formatDistance(state.scan.range)} TO SCAN`;
+      this.#targetScan.textContent = `Close within ${formatDistance(state.scan.range)} to scan`;
     } else {
-      this.#targetScan.textContent = "ALIGN BORESIGHT TO SCAN";
+      this.#targetScan.textContent = "Align crosshair to scan";
     }
 
     const width = window.innerWidth;
