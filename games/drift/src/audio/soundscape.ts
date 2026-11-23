@@ -14,6 +14,23 @@ function makeNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
   return buffer;
 }
 
+function makePinkNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+  const length = Math.floor(ctx.sampleRate * seconds);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + white * 0.099046;
+    b1 = 0.963 * b1 + white * 0.2965164;
+    b2 = 0.57 * b2 + white * 1.0526913;
+    data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.1848) * 0.16));
+  }
+  return buffer;
+}
+
 function makeSoftClipCurve(amount: number): Float32Array<ArrayBuffer> {
   const samples = 256;
   const buffer = new ArrayBuffer(samples * 4);
@@ -25,12 +42,13 @@ function makeSoftClipCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-// Real-time procedural Web Audio soundscape reacting continuously to cosmic scale, gravity, and warp.
+// Real-time procedural Web Audio soundscape reacting continuously to cosmic scale, engines, gravity, and warp.
 export class Soundscape {
   #ctx: AudioContext | null = null;
   #muted = false;
   #masterVolume = 0.75;
   #master: GainNode | null = null;
+  #pinkBuffer: AudioBuffer | null = null;
   #voidGain: GainNode | null = null;
   #scaleGain: GainNode | null = null;
   #scaleOsc: OscillatorNode | null = null;
@@ -40,6 +58,11 @@ export class Soundscape {
   #stressFilter: BiquadFilterNode | null = null;
   #engineGain: GainNode | null = null;
   #engineFilter: BiquadFilterNode | null = null;
+  #humGain: GainNode | null = null;
+  #humOscA: OscillatorNode | null = null;
+  #humOscB: OscillatorNode | null = null;
+  #humFilter: BiquadFilterNode | null = null;
+  #rcsGain: GainNode | null = null;
   #warpGain: GainNode | null = null;
   #warpOsc: OscillatorNode | null = null;
 
@@ -89,6 +112,100 @@ export class Soundscape {
     }
   }
 
+  // Punchy ignition thump + air burst when engaging Boost.
+  playBoostIgnition(): void {
+    if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
+      return;
+    }
+    const ctx = this.#ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.28);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(gain).connect(this.#master);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    if (this.#pinkBuffer) {
+      const burst = ctx.createBufferSource();
+      burst.buffer = this.#pinkBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(520, now);
+      filter.frequency.exponentialRampToValueAtTime(220, now + 0.28);
+      filter.Q.value = 1.0;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.16, now + 0.025);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      burst.connect(filter).connect(nGain).connect(this.#master);
+      burst.start(now);
+      burst.stop(now + 0.32);
+    }
+  }
+
+  // Smooth rising sweep on Pulse engage, or soft spool-down when dropping back to Normal.
+  playPulseCue(engaging: boolean): void {
+    if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
+      return;
+    }
+    const ctx = this.#ctx;
+    const now = ctx.currentTime;
+    const dur = engaging ? 0.72 : 0.6;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(engaging ? 110 : 240, now);
+    osc.frequency.exponentialRampToValueAtTime(engaging ? 260 : 72, now + dur);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(engaging ? 0.14 : 0.11, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain).connect(this.#master);
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+  }
+
+  // Heavy emergence sub-drop as the ship drops out of Hyperdrive transit in view of the target.
+  playWarpBoom(): void {
+    if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
+      return;
+    }
+    const ctx = this.#ctx;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const gain = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(82, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 1.35);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
+    sub.connect(gain).connect(this.#master);
+    sub.start(now);
+    sub.stop(now + 1.55);
+
+    if (this.#pinkBuffer) {
+      const wash = ctx.createBufferSource();
+      wash.buffer = this.#pinkBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(750, now);
+      lp.frequency.exponentialRampToValueAtTime(110, now + 1.2);
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.0001, now);
+      wGain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+      wGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
+      wash.connect(lp).connect(wGain).connect(this.#master);
+      wash.start(now);
+      wash.stop(now + 1.35);
+    }
+  }
+
   // Must be triggered from a user interaction so browsers allow audio playback.
   unlock(): void {
     if (typeof AudioContext === "undefined") {
@@ -120,8 +237,16 @@ export class Soundscape {
     this.#stressGain?.gain.setTargetAtTime(m.hullStress * 0.22, t, smooth);
     this.#stressFilter?.frequency.setTargetAtTime(160 + m.hullStress * 620, t, smooth);
 
-    this.#engineGain?.gain.setTargetAtTime(m.engineGain * 0.18, t, smooth);
-    this.#engineFilter?.frequency.setTargetAtTime(90 + input.thrust * 240, t, smooth);
+    this.#engineGain?.gain.setTargetAtTime(m.engineRoar * 0.28, t, smooth);
+    this.#engineFilter?.frequency.setTargetAtTime(160 + m.enginePitch * 680, t, smooth);
+
+    const turbineFreq = 48 + m.enginePitch * 115;
+    this.#humGain?.gain.setTargetAtTime(m.engineHum * 0.16, t, smooth);
+    this.#humOscA?.frequency.setTargetAtTime(turbineFreq, t, smooth);
+    this.#humOscB?.frequency.setTargetAtTime(turbineFreq * 1.995, t, smooth);
+    this.#humFilter?.frequency.setTargetAtTime(120 + m.enginePitch * 520, t, smooth);
+
+    this.#rcsGain?.gain.setTargetAtTime(m.rcsJet * 0.14, t, 0.06);
 
     this.#warpGain?.gain.setTargetAtTime(m.warpGain * 0.26, t, 0.08);
     this.#warpOsc?.frequency.setTargetAtTime(65 + m.warpPitch * 220, t, 0.08);
@@ -135,6 +260,8 @@ export class Soundscape {
     this.#master = master;
 
     const noiseBuffer = makeNoiseBuffer(ctx, 4);
+    const pinkBuffer = makePinkNoiseBuffer(ctx, 4);
+    this.#pinkBuffer = pinkBuffer;
 
     // 1. Cold deep-void room tone.
     const voidSource = ctx.createBufferSource();
@@ -198,19 +325,58 @@ export class Soundscape {
     this.#stressFilter = stressFilter;
     this.#stressGain = stressGain;
 
-    // 5. Ship engine wash.
+    // 5. Ship engine thruster roar (pink noise) + turbine hum + RCS puffs.
     const engineSource = ctx.createBufferSource();
-    engineSource.buffer = noiseBuffer;
+    engineSource.buffer = pinkBuffer;
     engineSource.loop = true;
-    const engineFilter = ctx.createBiquadFilter();
-    engineFilter.type = "lowpass";
-    engineFilter.frequency.value = 110;
+    const engineBand = ctx.createBiquadFilter();
+    engineBand.type = "bandpass";
+    engineBand.frequency.value = 180;
+    engineBand.Q.value = 0.85;
+    const engineLow = ctx.createBiquadFilter();
+    engineLow.type = "lowpass";
+    engineLow.frequency.value = 1800;
     const engineGain = ctx.createGain();
     engineGain.gain.value = 0;
-    engineSource.connect(engineFilter).connect(engineGain).connect(master);
+    engineSource.connect(engineBand).connect(engineLow).connect(engineGain).connect(master);
     engineSource.start();
-    this.#engineFilter = engineFilter;
+    this.#engineFilter = engineBand;
     this.#engineGain = engineGain;
+
+    const humOscA = ctx.createOscillator();
+    const humOscB = ctx.createOscillator();
+    humOscA.type = "sawtooth";
+    humOscB.type = "triangle";
+    humOscA.frequency.value = 48;
+    humOscB.frequency.value = 48 * 1.995;
+    const humFilter = ctx.createBiquadFilter();
+    humFilter.type = "lowpass";
+    humFilter.frequency.value = 140;
+    humFilter.Q.value = 1.6;
+    const humGain = ctx.createGain();
+    humGain.gain.value = 0;
+    humOscA.connect(humFilter);
+    humOscB.connect(humFilter);
+    humFilter.connect(humGain).connect(master);
+    humOscA.start();
+    humOscB.start();
+    this.#humOscA = humOscA;
+    this.#humOscB = humOscB;
+    this.#humFilter = humFilter;
+    this.#humGain = humGain;
+
+    const rcsSource = ctx.createBufferSource();
+    rcsSource.buffer = pinkBuffer;
+    rcsSource.loop = true;
+    const rcsFilter = ctx.createBiquadFilter();
+    rcsFilter.type = "bandpass";
+    rcsFilter.frequency.value = 1600;
+    rcsFilter.Q.value = 1.4;
+    const rcsGain = ctx.createGain();
+    rcsGain.gain.value = 0;
+    rcsSource.connect(rcsFilter).connect(rcsGain).connect(master);
+    rcsSource.start();
+    this.#rcsGain = rcsGain;
 
     // 6. Interstellar warp harmonic sweep.
     const warpOsc = ctx.createOscillator();

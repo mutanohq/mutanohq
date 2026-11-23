@@ -42,6 +42,16 @@ const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
 const EDGE_MARGIN = 34;
 const PROXIMITY_RADII = 1e6;
 const LETHAL_STRETCH = 100;
+const MAX_SIGNALS = 8;
+const SIGNAL_TAG_RADIUS = 180;
+
+export interface HudSignal {
+  readonly id: number;
+  readonly body: Body;
+  readonly offset: Vec3;
+  readonly distance: number;
+  readonly scanned: boolean;
+}
 
 // Arc geometry matching SVG path `M 52 186 A 155 155 0 0 1 52 14`.
 const ARC_RADIUS = 155;
@@ -71,6 +81,7 @@ export interface HudState {
   readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
   readonly pull: boolean;
   readonly scan: ScanState;
+  readonly signals?: readonly HudSignal[];
 }
 
 export interface ToastAction {
@@ -153,6 +164,11 @@ export class Hud {
   readonly #toastSubtitle = element("hud-toast-subtitle");
   readonly #toastAction = element("hud-toast-action") as HTMLButtonElement;
   readonly #hint = element("hud-hint");
+  readonly #signalsHost = element("hud-signals");
+  readonly #signalNodes: {
+    readonly root: HTMLDivElement;
+    readonly tag: HTMLSpanElement;
+  }[] = [];
   readonly #projected = new Vector3();
 
   #bannerTimer: number | null = null;
@@ -160,6 +176,17 @@ export class Hud {
   #pendingAction: (() => void) | null = null;
 
   constructor(_seed: number) {
+    for (let i = 0; i < MAX_SIGNALS; i++) {
+      const root = document.createElement("div");
+      root.className = "hud-signal";
+      const pip = document.createElement("span");
+      pip.className = "signal-pip";
+      const tag = document.createElement("span");
+      tag.className = "signal-tag";
+      root.append(pip, tag);
+      this.#signalsHost.append(root);
+      this.#signalNodes.push({ root, tag });
+    }
     this.#toastAction.addEventListener("click", () => {
       const action = this.#pendingAction;
       this.hideToast();
@@ -284,7 +311,60 @@ export class Hud {
 
     this.#updateCompass(state, camera);
     this.#updateGravity(state);
+    this.#updateSignals(state, camera);
     this.#updateTarget(state, camera);
+  }
+
+  #updateSignals(state: HudState, camera: PerspectiveCamera): void {
+    const signals = state.signals;
+    if (!signals || signals.length === 0 || state.warpPhase !== "idle") {
+      for (const node of this.#signalNodes) {
+        node.root.classList.remove("shown");
+      }
+      return;
+    }
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const targetId = state.target?.body.id ?? null;
+
+    let slot = 0;
+    for (const signal of signals) {
+      if (slot >= MAX_SIGNALS) {
+        break;
+      }
+      if (signal.id === targetId || signal.distance <= 0) {
+        continue;
+      }
+      if (signal.body.radius / signal.distance > 0.08) {
+        continue;
+      }
+      const point = this.#projected.set(...signal.offset).applyMatrix4(camera.matrixWorldInverse);
+      if (point.z >= 0) {
+        continue;
+      }
+      point.applyMatrix4(camera.projectionMatrix);
+      if (Math.abs(point.x) > 0.94 || Math.abs(point.y) > 0.92) {
+        continue;
+      }
+      const left = (point.x + 1) * 0.5 * width;
+      const top = (1 - point.y) * 0.5 * height;
+      const node = this.#signalNodes[slot]!;
+      slot += 1;
+
+      node.root.className = `hud-signal shown ${signal.body.kind}${signal.scanned ? " scanned" : ""}`;
+      node.root.style.left = `${left.toFixed(1)}px`;
+      node.root.style.top = `${top.toFixed(1)}px`;
+
+      const centerDist = Math.hypot(left - cx, top - cy);
+      const tagAlpha = centerDist < SIGNAL_TAG_RADIUS ? Math.min(1, (1 - centerDist / SIGNAL_TAG_RADIUS) * 1.45) : 0;
+      node.tag.textContent = tagAlpha > 0.02 ? `${nameOf(signal.body)} · ${formatDistance(signal.distance)}` : "";
+      node.tag.style.opacity = tagAlpha.toFixed(2);
+    }
+    for (let i = slot; i < MAX_SIGNALS; i++) {
+      this.#signalNodes[i]!.root.classList.remove("shown");
+    }
   }
 
   #updateCompass(state: HudState, camera: PerspectiveCamera): void {

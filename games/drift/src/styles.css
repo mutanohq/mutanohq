@@ -480,6 +480,75 @@ kbd {
   color: var(--amber);
 }
 
+/* Diegetic canopy proximity glints */
+.hud-signals {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hud-signal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.hud-signal.shown {
+  display: flex;
+}
+
+.signal-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgb(232 168 73 / 0.85);
+  box-shadow: 0 0 8px rgb(232 168 73 / 0.55);
+}
+
+.hud-signal.scanned .signal-pip {
+  background: rgb(110 212 200 / 0.65);
+  box-shadow: 0 0 7px rgb(110 212 200 / 0.4);
+}
+
+.hud-signal.star .signal-pip {
+  background: rgb(242 239 232 / 0.72);
+  box-shadow: 0 0 8px rgb(242 239 232 / 0.45);
+}
+
+.hud-signal.nebula .signal-pip {
+  background: rgb(174 148 240 / 0.8);
+  box-shadow: 0 0 9px rgb(174 148 240 / 0.5);
+}
+
+.hud-signal.black-hole .signal-pip {
+  width: 7px;
+  height: 7px;
+  background: rgb(227 93 75 / 0.9);
+  box-shadow:
+    0 0 0 3px rgb(227 93 75 / 0.24),
+    0 0 11px rgb(232 168 73 / 0.65);
+}
+
+.signal-tag {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  text-shadow:
+    0 1px 4px rgb(0 0 0 / 0.95),
+    0 0 10px rgb(0 0 0 / 0.85);
+  transition: opacity 120ms linear;
+}
+
 /* Circular 3D optical target reticle */
 .target {
   position: absolute;

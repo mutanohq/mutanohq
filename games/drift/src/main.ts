@@ -17,7 +17,17 @@ import { Soundscape } from "./audio/soundscape.ts";
 import { devPlacement } from "./dev-placement.ts";
 import { courseTo, nextWanderTarget } from "./flight/autopilot.ts";
 import { obstacleOf, offsetOf, viewingDistance } from "./flight/reach.ts";
-import { driveSpeed, type FlightGear, type ManualGear, nextManualGear, stepThrottlePercent } from "./flight/regimes.ts";
+import {
+  type DriveEnvelope,
+  driveSpeed,
+  type FlightGear,
+  INITIAL_DRIVE_ENVELOPE,
+  type ManualGear,
+  nextManualGear,
+  stepDriveEnvelope,
+  stepThrottlePercent,
+  SUPERCRUISE_CLEARANCE,
+} from "./flight/regimes.ts";
 import { moveShip, type Ship } from "./flight/ship.ts";
 import { stepSteering, ZERO_ANGULAR_VELOCITY } from "./flight/steering.ts";
 import {
@@ -45,7 +55,7 @@ import {
   upsertWorld,
   type WorldSave,
 } from "./game/storage.ts";
-import { Hud, type Mode } from "./hud.ts";
+import { Hud, type HudSignal, type Mode } from "./hud.ts";
 import { Input } from "./input.ts";
 import { lightOnShip, type ShipLight, type ShipPlanetBody } from "./render/ship-light.ts";
 import { ShipView } from "./render/ship.ts";
@@ -55,11 +65,11 @@ import { Overlays } from "./ui/overlays.ts";
 import type { BlackHole, Star } from "./universe/bodies.ts";
 import type { Body } from "./universe/describe.ts";
 import { planetOffset } from "./universe/planets.ts";
-import { offsetTo, positionAt, translate, type Vec3 } from "./universe/position.ts";
+import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import { createRandom } from "./universe/random.ts";
 import type { UniverseSource } from "./universe/source.ts";
 import { LIGHT_YEAR } from "./universe/units.ts";
-import { Universe } from "./universe/universe.ts";
+import { SYSTEM_RANGE, Universe } from "./universe/universe.ts";
 
 const NEAR = 1;
 const FAR = 1e27;
@@ -138,6 +148,75 @@ function startingPoint(universe: UniverseSource, time: number): { ship: Ship; fa
 function lookRotation(look: Vec3, up: Vector3): Quaternion {
   const matrix = new Matrix4().lookAt(new Vector3(0, 0, 0), new Vector3(...look), up);
   return new Quaternion().setFromRotationMatrix(matrix);
+}
+
+function collectHudSignals(
+  universe: UniverseSource,
+  position: Position,
+  time: number,
+  nearestStar: { readonly body: Body; readonly distance: number } | null,
+  nearestHole: { readonly body: BlackHole; readonly radii: number } | null,
+  scannedIds: ReadonlySet<number>,
+  deepSpace: boolean,
+): HudSignal[] {
+  const signals: HudSignal[] = [];
+  if (nearestStar && nearestStar.distance < SYSTEM_RANGE * LIGHT_YEAR && nearestStar.body.kind === "star") {
+    const star = nearestStar.body;
+    const starOffset = offsetTo(position, star.ly);
+    if (nearestStar.distance > 3 * star.radius) {
+      signals.push({
+        id: star.id,
+        body: star,
+        offset: starOffset,
+        distance: nearestStar.distance,
+        scanned: scannedIds.has(star.id),
+      });
+    }
+    const localBodies: HudSignal[] = [];
+    for (const planet of universe.planetsOf(star)) {
+      const offset = offsetOf(planet, position, time);
+      const distance = Math.hypot(offset[0], offset[1], offset[2]);
+      localBodies.push({ id: planet.id, body: planet, offset, distance, scanned: scannedIds.has(planet.id) });
+    }
+    for (const nebula of universe.nebulaeOf(star)) {
+      const offset = offsetOf(nebula, position, time);
+      const distance = Math.hypot(offset[0], offset[1], offset[2]);
+      localBodies.push({ id: nebula.id, body: nebula, offset, distance, scanned: scannedIds.has(nebula.id) });
+    }
+    localBodies.sort((a, b) => a.distance - b.distance);
+    signals.push(...localBodies.slice(0, 6));
+  }
+
+  if (nearestHole && nearestHole.radii > 35) {
+    const offset = offsetTo(position, nearestHole.body.ly);
+    const distance = Math.hypot(offset[0], offset[1], offset[2]);
+    if (distance < 45 * LIGHT_YEAR) {
+      signals.push({
+        id: nearestHole.body.id,
+        body: nearestHole.body,
+        offset,
+        distance,
+        scanned: scannedIds.has(nearestHole.body.id),
+      });
+    }
+  }
+
+  if (deepSpace || signals.length < 3) {
+    const nearbyStars: HudSignal[] = [];
+    for (const star of universe.stars) {
+      if (scannedIds.has(star.id)) {
+        continue;
+      }
+      const offset = offsetTo(position, star.ly);
+      const distance = Math.hypot(offset[0], offset[1], offset[2]);
+      if (distance > SYSTEM_RANGE * LIGHT_YEAR && distance < 25 * LIGHT_YEAR) {
+        nearbyStars.push({ id: star.id, body: star, offset, distance, scanned: false });
+      }
+    }
+    nearbyStars.sort((a, b) => a.distance - b.distance);
+    signals.push(...nearbyStars.slice(0, 2));
+  }
+  return signals;
 }
 
 const now = (): number => Date.now() / 1000;
@@ -244,6 +323,10 @@ function main(): void {
 
   let mode: Mode = "manual";
   let manualGear: ManualGear = "normal";
+  let prevGear: ManualGear = "normal";
+  let driveEnv: DriveEnvelope = INITIAL_DRIVE_ENVELOPE;
+  let wasBoosting = false;
+  let prevSpeed = 0;
   let throttle = 0;
   let hudHidden = false;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
@@ -713,9 +796,47 @@ function main(): void {
     }
 
     const warpStep = overlays.isBlocking
-      ? { phase: warp.phase, active: false, position: null, look: null, progress: 0, stretch: 0, finished: false }
+      ? {
+          phase: warp.phase,
+          active: false,
+          position: null,
+          look: null,
+          progress: 0,
+          stretch: 0,
+          speed: 0,
+          justExitedTransit: false,
+          finished: false,
+        }
       : warp.step(dt, ship.position, bonuses.warpSpeedMultiplier);
     const nearestClearance = nearestSurfaceClearance(universe, ship.position, time);
+    if (!overlays.isBlocking) {
+      const boostingNow =
+        mode === "manual" && !warpStep.active && manualGear === "normal" && steering.boost && throttle > 0;
+      if (boostingNow && !wasBoosting) {
+        soundscape.playBoostIgnition();
+      }
+      wasBoosting = boostingNow;
+      if (manualGear !== prevGear) {
+        soundscape.playPulseCue(manualGear === "pulse");
+        prevGear = manualGear;
+      }
+      if (warpStep.justExitedTransit) {
+        soundscape.playWarpBoom();
+      }
+    }
+    driveEnv = overlays.isBlocking
+      ? driveEnv
+      : stepDriveEnvelope(
+          driveEnv,
+          {
+            gear: manualGear,
+            throttle,
+            boost: steering.boost,
+            nearestClearance,
+            active: mode === "manual" && !warpStep.active,
+          },
+          dt,
+        );
     const commandedSpeed = overlays.isBlocking
       ? 0
       : driveSpeed({
@@ -723,14 +844,17 @@ function main(): void {
           gear: manualGear,
           boost: steering.boost,
           nearestClearance,
+          boostLevel: driveEnv.boostLevel,
+          pulseLevel: driveEnv.pulseLevel,
+          supercruiseLevel: driveEnv.supercruiseLevel,
         });
     let intent = { direction: forward(), speed: commandedSpeed };
     let limit = Infinity;
 
     if (!overlays.isBlocking) {
-      if (warpStep.active) {
+      if (warpStep.active || warpStep.finished) {
         arrived = false;
-        if (warpStep.look) {
+        if (warpStep.look && warpStep.active) {
           upVector.set(0, 1, 0).applyQuaternion(orientation);
           orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
         }
@@ -738,9 +862,10 @@ function main(): void {
           ship.position = warpStep.position;
           ship.velocity = [0, 0, 0];
         }
-        intent = { direction: forward(), speed: warpStep.phase === "exit" ? 5e4 : 0 };
-        if (warpStep.phase === "exit") {
+        intent = { direction: forward(), speed: warpStep.speed };
+        if (warpStep.phase === "exit" || warpStep.finished) {
           manualGear = "normal";
+          prevGear = "normal";
           throttle = 0;
         }
       } else {
@@ -793,14 +918,20 @@ function main(): void {
       tremor * Math.sin(clock * 27.0) * Math.sin(clock * 4.3),
     );
 
-    const speed = Math.hypot(...ship.velocity);
+    const speed = warpStep.active ? warpStep.speed : Math.hypot(...ship.velocity);
+    const accelSurge = prevSpeed > 1 && speed > prevSpeed ? Math.min(1, Math.log10(speed / prevSpeed) * 4) : 0;
+    prevSpeed = speed;
     const pulseActive = mode === "manual" && manualGear === "pulse" && throttle > 0;
     const gathering = intent.speed > speed * 1.05 ? 1 : 0;
     const thrust = warpStep.active ? 1 : intent.speed > 0 ? 0.3 + 0.7 * gathering : 0;
     shipView.update({
       heading: orientation,
       dt,
+      clock,
       thrust,
+      boostLevel: driveEnv.boostLevel,
+      pulseLevel: driveEnv.pulseLevel,
+      supercruiseLevel: driveEnv.supercruiseLevel,
       light,
       boost: mode === "manual" && steering.boost && throttle > 0,
       pulse: pulseActive,
@@ -828,8 +959,12 @@ function main(): void {
       clock,
       pixelAngle: pixelAngle(),
       pulse: pulseActive,
+      boostLevel: driveEnv.boostLevel,
+      pulseLevel: driveEnv.pulseLevel,
+      supercruiseLevel: driveEnv.supercruiseLevel,
       warpStretch: warpStep.stretch,
       warpDirection: warpStep.look ?? forward(),
+      warpSpeed: warpStep.speed,
     });
     maxAngularRadius = frameView.maxAngularRadius;
     systemPlanets = frameView.systemPlanets;
@@ -849,6 +984,11 @@ function main(): void {
       warpPhase: warpStep.phase,
       warpProgress: warpStep.progress,
       inEclipse,
+      throttle,
+      boostLevel: driveEnv.boostLevel,
+      pulseLevel: driveEnv.pulseLevel,
+      supercruiseLevel: driveEnv.supercruiseLevel,
+      accelSurge,
     });
 
     const targetOffset = target ? offsetOf(target, ship.position, time) : null;
@@ -916,6 +1056,18 @@ function main(): void {
           targetDistance
         : 0;
 
+    const signals = overlays.isBlocking
+      ? undefined
+      : collectHudSignals(
+          universe,
+          ship.position,
+          time,
+          nearest,
+          hole,
+          scannedIds,
+          nearestClearance > SUPERCRUISE_CLEARANCE,
+        );
+
     hud.update(
       {
         speed,
@@ -937,6 +1089,7 @@ function main(): void {
         blackHole: hole,
         pull: settings.blackHolePull,
         scan: lastScanState,
+        signals,
       },
       camera,
     );

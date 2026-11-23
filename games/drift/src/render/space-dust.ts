@@ -55,9 +55,9 @@ export class SpaceDust {
     // Logarithmic visual speed keeps dust drifting naturally from low-orbit skims to Pulse Drive.
     const visualSpeed = Math.min(240, Math.log10(1 + speed / 200) * 32) * (pulse ? 1.5 : 1);
     const speedFactor = Math.min(1, visualSpeed / 240);
-    const streak = 0.25 + 3.2 * speedFactor + (pulse ? 5.5 : 0);
+    const streak = 0.22 + 2.4 * speedFactor + (pulse ? 2.6 : 0);
 
-    this.#material.opacity = 0.08 + 0.22 * speedFactor + 0.12 * nebulaDensity;
+    this.#material.opacity = 0.04 + 0.12 * speedFactor + 0.1 * nebulaDensity;
     this.#material.color.setRGB(
       0.72 + (nebulaColor[0] - 0.72) * nebulaDensity * 0.8,
       0.78 + (nebulaColor[1] - 0.78) * nebulaDensity * 0.8,

@@ -27,6 +27,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import type { ShipLight } from "./ship-light.ts";
+import { ShipThrusters } from "./ship-thrusters.ts";
 
 // Grounded chase camera distance: steady so loading near a planet never pushes the camera away.
 const CHASE_DISTANCE = 26;
@@ -36,8 +37,6 @@ const ORBIT_RATE = 10;
 const ORBIT_MIN_ZOOM = 0.55;
 const ORBIT_MAX_ZOOM = 5.5;
 const BASE_FOV = 66;
-const PULSE_FOV_BOOST = 12;
-const WARP_FOV_BOOST = 22;
 const FOV_RATE = 4;
 
 // How far the ship banks into a turn: radians of roll per radian per second of yaw, and the most.
@@ -47,7 +46,7 @@ const PITCH_PER_PITCH = 0.25;
 const MAX_PITCH = 0.25;
 const ATTITUDE_RATE = 3.5;
 // Engine glow, as a factor on each glowing material's own emissive strength, at idle and at full thrust.
-const ENGINE_IDLE = 0.25;
+const ENGINE_IDLE = 0.15;
 const ENGINE_FULL = 2.8;
 const THRUST_RATE = 2.5;
 // The ship's length in metres, nose to engines; the model is scaled to it.
@@ -66,8 +65,12 @@ export interface ShipFrame {
   // The ship's heading, rotating the camera frame (forward −Z, up +Y) into the world.
   readonly heading: Quaternion;
   readonly dt: number;
+  readonly clock: number;
   // From 0 (drifting) to 1 (pushing hardest).
   readonly thrust: number;
+  readonly boostLevel: number;
+  readonly pulseLevel: number;
+  readonly supercruiseLevel: number;
   readonly light: ShipLight | null;
   readonly boost: boolean;
   readonly pulse: boolean;
@@ -206,6 +209,11 @@ export class ShipView {
   #speedPullback = 0;
   readonly #craft = new Group();
   readonly #attitude = new Group();
+  readonly #thrusters = new ShipThrusters();
+  readonly #warmEmissive = new Color(1.0, 0.72, 0.35);
+  readonly #boostEmissive = new Color(1.0, 0.9, 0.7);
+  readonly #pulseEmissive = new Color(0.55, 0.88, 1.0);
+  readonly #tmpEmissive = new Color();
   #model: Object3D;
   #glows: Glow[];
   readonly #sun = new DirectionalLight(0xffffff, 0);
@@ -236,7 +244,7 @@ export class ShipView {
     });
     this.#glows = [{ material: engine, base: engine.emissiveIntensity }];
     this.#model = standInHull(engine);
-    this.#attitude.add(this.#model);
+    this.#attitude.add(this.#model, this.#thrusters.group);
     this.#craft.add(this.#attitude);
     this.scene.add(this.#craft, this.#sun, this.#planetBounce, this.#fill, this.#broad);
     this.#sun.target = this.#craft;
@@ -310,6 +318,7 @@ export class ShipView {
     this.#model = fitted;
     this.#attitude.add(fitted);
     this.#glows = glows;
+    this.#thrusters.setNozzleLayout("gltf");
   }
 
   updateEnvironment(renderer: WebGLRenderer, light: ShipLight | null, dt: number): void {
@@ -332,18 +341,45 @@ export class ShipView {
     const scale = angle > 1e-9 && dt > 0 ? (sign * angle) / Math.sin(angle / 2) / dt : 0;
     const yawRate = delta.y * scale;
     const pitchRate = delta.x * scale;
+    const rollRate = delta.z * scale;
     this.#previous.copy(heading);
     const settle = 1 - Math.exp(-ATTITUDE_RATE * dt);
     const clamp = (value: number, limit: number): number => Math.max(-limit, Math.min(limit, value));
+    const idleBlend = Math.max(0, 1 - frame.thrust * 1.4 - frame.warpStretch * 2);
+    const floatRoll = Math.sin(frame.clock * 0.72) * 0.012 * idleBlend;
+    const floatX = Math.sin(frame.clock * 0.55) * 0.08 * idleBlend;
+    const floatY = Math.cos(frame.clock * 0.85) * 0.07 * idleBlend;
+    const vib = Math.min(1, frame.boostLevel * 0.45 + frame.warpStretch * 0.9 + frame.pulseLevel * 0.25);
+    const vibY = Math.sin(frame.clock * 58.0) * 0.045 * vib;
+    const vibX = Math.cos(frame.clock * 47.0) * 0.035 * vib;
+
     this.#bank += (clamp(yawRate * BANK_PER_YAW, MAX_BANK) - this.#bank) * settle;
     this.#pitch += (clamp(pitchRate * PITCH_PER_PITCH, MAX_PITCH) - this.#pitch) * settle;
-    this.#attitude.quaternion.setFromEuler(new Euler(this.#pitch, 0, this.#bank, "XZY"));
+    this.#attitude.quaternion.setFromEuler(new Euler(this.#pitch, 0, this.#bank + floatRoll, "XZY"));
+    this.#attitude.position.set(floatX + vibX, floatY + vibY, 0);
 
     this.#thrust += (frame.thrust - this.#thrust) * (1 - Math.exp(-THRUST_RATE * dt));
-    const glow = ENGINE_IDLE + (ENGINE_FULL - ENGINE_IDLE) * this.#thrust;
+    const highEnergy = Math.min(1, Math.max(frame.pulseLevel, frame.warpStretch * 1.4));
+    this.#tmpEmissive
+      .copy(this.#warmEmissive)
+      .lerp(this.#boostEmissive, frame.boostLevel)
+      .lerp(this.#pulseEmissive, highEnergy);
+    const glow = ENGINE_IDLE + (ENGINE_FULL - ENGINE_IDLE) * this.#thrust + 0.85 * highEnergy;
     for (const { material, base } of this.#glows) {
+      material.emissive.copy(this.#tmpEmissive);
       material.emissiveIntensity = base * glow;
     }
+
+    this.#thrusters.update({
+      clock: frame.clock,
+      thrust: this.#thrust,
+      boostLevel: frame.boostLevel,
+      pulseLevel: frame.pulseLevel,
+      warpStretch: frame.warpStretch,
+      yawRate,
+      pitchRate,
+      rollRate,
+    });
 
     if (frame.orbitYaw !== 0 || frame.orbitPitch !== 0) {
       this.#targetOrbitYaw += frame.orbitYaw;
@@ -374,10 +410,16 @@ export class ShipView {
     this.#orbitPitch += (this.#targetOrbitPitch - this.#orbitPitch) * orbitBlend;
     this.#orbitZoom += (this.#targetOrbitZoom - this.#orbitZoom) * orbitBlend;
 
-    // Steady camera distance with subtle speed pullback only under active Boost or Pulse/Warp.
-    const targetPullback = frame.pulse ? 9 : frame.boost ? 4 : 0;
+    // Smooth camera pullback and FOV dilation scaled continuously with acceleration envelopes.
+    const targetPullback =
+      frame.boostLevel * 3.8 + frame.pulseLevel * 8.5 + frame.supercruiseLevel * 4.0 + frame.warpStretch * 6.0;
     this.#speedPullback += (targetPullback - this.#speedPullback) * (1 - Math.exp(-4 * dt));
-    const targetFov = this.#baseFov + (frame.pulse ? PULSE_FOV_BOOST : 0) + WARP_FOV_BOOST * frame.warpStretch;
+    const targetFov =
+      this.#baseFov +
+      frame.boostLevel * 4.0 +
+      frame.pulseLevel * 10.0 +
+      frame.supercruiseLevel * 6.0 +
+      frame.warpStretch * 20.0;
     this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-FOV_RATE * dt));
 
     this.#chaseRotation.slerp(heading, 1 - Math.exp(-CHASE_RATE * dt));

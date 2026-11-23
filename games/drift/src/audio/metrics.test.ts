@@ -45,4 +45,26 @@ describe("computeSoundMetrics", () => {
     expect(transit.warpPitch).toBeGreaterThan(charge.warpPitch);
     expect(eclipse.voidRoomTone).toBeLessThan(computeSoundMetrics(BASE).voidRoomTone);
   });
+
+  it("scales layered turbine hum, thruster roar, and RCS jets cleanly with thrust and turns", () => {
+    const idle = computeSoundMetrics(BASE);
+    const cruise = computeSoundMetrics({ ...BASE, throttle: 0.8, thrust: 0.8, boostLevel: 0.9 });
+    const pulse = computeSoundMetrics({
+      ...BASE,
+      throttle: 1,
+      thrust: 1,
+      pulseLevel: 1,
+      supercruiseLevel: 0.8,
+    });
+    const turning = computeSoundMetrics({ ...BASE, angularSpeed: 0.75 });
+
+    expect(idle.engineHum).toBeCloseTo(0.06, 4);
+    expect(idle.engineRoar).toBe(0);
+    expect(idle.rcsJet).toBe(0);
+
+    expect(cruise.engineHum).toBeGreaterThan(idle.engineHum);
+    expect(cruise.engineRoar).toBeGreaterThan(0.7);
+    expect(pulse.enginePitch).toBeGreaterThan(cruise.enginePitch);
+    expect(turning.rcsJet).toBeGreaterThan(0.7);
+  });
 });

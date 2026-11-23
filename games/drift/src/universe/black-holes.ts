@@ -68,6 +68,15 @@ function createPopulation(index: number, kind: Kind): Population<BlackHole> {
   };
 }
 
+// Rogue stellar-remnant holes: sparse dark wanderers scattered within casual drifting distance (~12–45 ly).
+const ROGUE: Kind = {
+  sectorSize: 38,
+  reach: 4,
+  chancePerSector: 0.28,
+  mass: (random) => logBetween(random, 6, 75),
+  diskLuminosity: (random) => logBetween(random, 120, 1200),
+};
+
 // Stellar and intermediate-mass holes: the nearest is usually several hundred light-years away. Far rarer
 // than real ones, which are about one per thousand stars and almost all dark, so finding one is a trip
 // rather than an expedition.
@@ -91,4 +100,5 @@ const SUPERMASSIVE: Kind = {
 export const BLACK_HOLE_POPULATIONS: readonly Population<BlackHole>[] = [
   createPopulation(0, STELLAR),
   createPopulation(1, SUPERMASSIVE),
+  createPopulation(2, ROGUE),
 ];

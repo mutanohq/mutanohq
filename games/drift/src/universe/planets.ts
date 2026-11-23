@@ -221,8 +221,8 @@ export function planetarySystem(star: Star): Planet[] {
   const random = createRandom(hashInts([star.id, 3]));
   const count = planetCount(random, star);
   const planets: Planet[] = [];
-  const baseOrbit = Math.max(star.radius * 4, 2.2e9);
-  let orbit = Math.max(star.radius * between(random, 3.8, 5.5), 2.2e9);
+  const baseOrbit = Math.max(star.radius * 3.6, 1.5e9);
+  let orbit = Math.max(star.radius * between(random, 3.6, 4.8), 1.5e9);
   for (let i = 0; i < count; i++) {
     const virtualAu = (orbit / baseOrbit) ** 1.45 * 0.35 * Math.sqrt(star.luminosity);
     const type = chooseType(random, virtualAu, star);
@@ -248,7 +248,7 @@ export function planetarySystem(star: Star): Planet[] {
       ring: random() < looks.ringChance ? { inner: between(random, 1.3, 1.6), outer: between(random, 2, 2.8) } : null,
       seed: hashInts([star.id, 4, i]),
     });
-    orbit *= between(random, 1.45, 1.85);
+    orbit *= between(random, 1.38, 1.72);
   }
   return planets;
 }

@@ -21,14 +21,14 @@ Space has no global ambient light. Drift renders lighting in high dynamic range 
 The player's ship is the constant human-scale reference point on screen and must feel solid and metallic:
 
 - **Dynamic environment reflections (IBL):** A lightweight real-time environment cubemap or analytical multi-source reflection rig captures the current star, nearby planet hemisphere, ring glow, nebula backdrop, and accretion disk so metallic and glass hull surfaces reflect the actual world around them.
-- **Reactive engine plumes and hull lighting:** Engine thrust modulates emissive intensity and bloom response, while direct starlight and eclipse occlusion hit the hull cleanly without cheap constant fill.
+- **Reactive engine plumes, RCS jets, and hull lighting:** Twin volumetric additive thruster plumes flare from subtle pilot glow at rest to roaring white-amber boost jets and electric cyan Pulse/Hyperdrive exhaust, casting dynamic stern bounce light onto rear tail fins alongside subtle wingtip/bow RCS jets on maneuvers and zero-G idle micro-float. Direct starlight and eclipse occlusion hit the hull cleanly without cheap constant fill.
 
 ## Starfields, galactic structure, and nebulae
 
 Interstellar space should look deep, crisp, and structured rather than cluttered with soft glowing spheres:
 
-- **Pinpoint HDR stars:** Unresolved stars render as sharp, sub-pixel-core HDR points with physically ordered brightness distribution; only the brightest nearby suns carry subtle optical glare and bloom, eliminating soft "light balls" floating past the camera.
-- **Galactic plane and dark dust:** The background sky renders a coherent galactic band threaded with **dark dust lanes that actively occlude background starlight**, giving the sky depth, orientation, and ominous dark voids.
+- **Pinpoint HDR stars and multi-depth parallax:** Unresolved stars render as sharp, sub-pixel-core HDR points with physically ordered brightness distribution; only the brightest nearby suns carry subtle optical glare and bloom, eliminating soft "light balls" floating past the camera. A three-layer wrapping parallax starfield drifts continuously with ship motion and stretches softly at high velocity so even slow manual cruising conveys depth and forward momentum.
+- **Galactic plane and dark dust:** The background sky renders a coherent galactic band threaded with **dark dust lanes that actively occlude background starlight** and subtly drifts across light-year travel, giving the sky depth, orientation, and ominous dark voids.
 - **Local space-dust motion field:** Subtle wrapping dust motes move past the ship inside a local volume around the camera, stretching softly with velocity and tinting inside nebulae so speed and scale are immediately legible without cluttering space.
 - **Raymarched 3D volumetric nebulae:** Reachable system-scale gas and dark-dust clouds march jittered 3D volumetric density in view space with analytical planet and star occlusion, so planets and black holes physically emerge out of fog as the ship flies through the cloud rather than looking like flat background billboards.
 
@@ -54,7 +54,7 @@ All sound is synthesized in real time via Web Audio, reacting continuously to ph
 
 - **Void silence:** Deep interstellar space is nearly silent, broken only by faint, cold ship-interior room tone so sound earns its impact when something massive appears.
 - **Scale and proximity pressure:** As a planet or star fills a larger solid angle of the screen, an ultra-low sub-bass rumble swells proportionally to angular size and mass.
-- **Gravitational hull stress:** High-speed orbital skims, tight turns, and steep gravity wells trigger subtle metallic hull creaks, thruster rumble, and thruster-wash hiss.
+- **Gravitational hull stress and layered engines:** Continuous engine turbine hum, pink-noise thruster plasma roar, RCS maneuvering puffs, and punchy boost/pulse/warp-emergence cues layer cleanly over high-speed metallic hull creaks and steep gravity-well stress.
 - **Black-hole dread:** Approaching an event horizon layers a heavy, pulsing low-frequency drone, warped harmonic interference, and rising tidal tension that peaks at the approach threshold.
 - **Warp and UI feedback:** Crisp, restrained sonic cues accompany warp charge/discharge, scanner lock, scan completion, and Codex logging, with independent master, ambience, and effects volume controls and one-click mute.
 

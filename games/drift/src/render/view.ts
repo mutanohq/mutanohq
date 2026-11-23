@@ -4,16 +4,17 @@ import { blackHoleDread } from "../flight/tides.ts";
 import type { BlackHole } from "../universe/bodies.ts";
 import type { Nebula } from "../universe/nebulae.ts";
 import { planetOffset } from "../universe/planets.ts";
-import { offsetTo, type Position, type Vec3 } from "../universe/position.ts";
+import { absoluteLy, offsetTo, type Position, type Vec3 } from "../universe/position.ts";
 import type { UniverseSource } from "../universe/source.ts";
 import { VISIBLE_FLUX } from "../universe/stars.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 import { SYSTEM_RANGE } from "../universe/universe.ts";
 import { BlackHoleLens } from "./black-hole.ts";
+import { ParallaxStarfield } from "./parallax-stars.ts";
 import { PlanetBodies, type ResolvedPlanet } from "./planet/bodies.ts";
 import { LuminousPoints, pointEnergy } from "./points.ts";
 import type { ShipPlanetBody } from "./ship-light.ts";
-import { createSky } from "./sky.ts";
+import { createSky, type SkyHandle } from "./sky.ts";
 import { SpaceDust } from "./space-dust.ts";
 import { type ResolvedStar, StarBodies } from "./star-bodies.ts";
 import { type NebulaOccluder, VolumetricNebulae } from "./volumetric-nebula.ts";
@@ -52,9 +53,13 @@ export interface DrawOptions {
   // The angle one pixel spans, in radians.
   readonly pixelAngle: number;
   readonly pulse?: boolean;
-  // Interstellar hyperdrive stretch [0, 1] and travel direction.
+  readonly boostLevel?: number;
+  readonly pulseLevel?: number;
+  readonly supercruiseLevel?: number;
+  // Interstellar hyperdrive stretch [0, 1], travel direction, and speed.
   readonly warpStretch?: number;
   readonly warpDirection?: Vec3 | null;
+  readonly warpSpeed?: number;
 }
 
 export interface ViewFrame {
@@ -71,7 +76,9 @@ export interface ViewFrame {
 export class SpaceView {
   readonly scene: Scene;
   readonly lens: BlackHoleLens;
+  readonly #sky: SkyHandle;
   readonly #points = new LuminousPoints(POINT_CAPACITY);
+  readonly #parallax: ParallaxStarfield;
   readonly #stars = new StarBodies(STAR_SLOTS);
   readonly #planets = new PlanetBodies(PLANET_SLOTS);
   readonly #nebulae = new VolumetricNebulae();
@@ -81,10 +88,13 @@ export class SpaceView {
   constructor(scene: Scene, seed: number, near: number, far: number) {
     this.scene = scene;
     this.lens = new BlackHoleLens(near, far);
+    this.#sky = createSky(seed);
+    this.#parallax = new ParallaxStarfield(seed);
     this.#dust = new SpaceDust(seed);
     this.#warp = new WarpEffect(seed);
     scene.add(
-      createSky(seed),
+      this.#sky.mesh,
+      this.#parallax.object,
       this.#points.object,
       this.#stars.object,
       this.#planets.object,
@@ -96,16 +106,21 @@ export class SpaceView {
 
   setPixelRatio(ratio: number): void {
     this.#points.setPixelRatio(ratio);
+    this.#parallax.setPixelRatio(ratio);
   }
 
   // Lays the scene out for one frame. Returns the drawn black hole, angular size, planets, and nebula density.
   draw(options: DrawOptions): ViewFrame {
     const { universe, position, time, pixelAngle } = options;
     const stretch = options.warpStretch ?? 0;
+    const boostLevel = options.boostLevel ?? 0;
+    const pulseLevel = options.pulseLevel ?? 0;
+    const supercruiseLevel = options.supercruiseLevel ?? 0;
+    this.#sky.setTravelOffset(absoluteLy(position));
     const points = this.#points;
-    points.setDimFactor(Math.max(0, 1 - stretch * 2.8));
+    points.setDimFactor(1 - 0.55 * Math.min(1, stretch));
     points.begin();
-    this.#warp.update(stretch, options.warpDirection ?? null, options.clock);
+    this.#warp.update(stretch, supercruiseLevel, options.warpDirection ?? null, options.clock);
 
     let maxAngularRadius = 0;
     const resolvedStars: (ResolvedStar & { pixels: number })[] = [];
@@ -160,7 +175,8 @@ export class SpaceView {
         const reflected = (star.luminosity * planet.albedo * planet.radius ** 2) / (4 * planet.orbit ** 2);
         const distanceLy = distance / LIGHT_YEAR;
         const rangeFade = 1 - smoothstep(SYSTEM_RANGE * 0.68, SYSTEM_RANGE, distanceLy);
-        const flux = (reflected * phase * rangeFade) / (distanceLy * distanceLy) / VISIBLE_FLUX;
+        const glintBoost = 3.2 * (1 - smoothstep(SYSTEM_RANGE * 0.5, SYSTEM_RANGE, distanceLy));
+        const flux = Math.max((reflected * phase * rangeFade) / (distanceLy * distanceLy) / VISIBLE_FLUX, glintBoost);
         const share = 1 - smoothstep(POINT_FADE_START, POINT_GONE_PIXELS, pixels);
         points.add(offset[0], offset[1], offset[2], color, pointEnergy(flux) * share);
       }
@@ -218,7 +234,24 @@ export class SpaceView {
       position,
       options.clock,
     );
-    this.#dust.update(options.velocity, options.pulse ?? false, nebulaState.density, nebulaState.color, options.dt);
+    const travelSpeed = stretch > 0.01 ? (options.warpSpeed ?? 1e14) : Math.hypot(...options.velocity);
+    const travelVelocity: Vec3 =
+      stretch > 0.01 && options.warpDirection
+        ? [
+            options.warpDirection[0] * travelSpeed,
+            options.warpDirection[1] * travelSpeed,
+            options.warpDirection[2] * travelSpeed,
+          ]
+        : options.velocity;
+    this.#parallax.update({
+      velocity: travelVelocity,
+      boostLevel,
+      pulseLevel,
+      supercruiseLevel,
+      warpStretch: stretch,
+      dt: options.dt,
+    });
+    this.#dust.update(travelVelocity, options.pulse ?? false, nebulaState.density, nebulaState.color, options.dt);
 
     const dread = blackHoleDread(nearestRadii);
     const drawnHole = this.lens.update({

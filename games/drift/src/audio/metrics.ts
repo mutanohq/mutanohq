@@ -10,6 +10,11 @@ export interface SoundInput {
   readonly warpPhase: WarpPhase;
   readonly warpProgress: number;
   readonly inEclipse: boolean;
+  readonly throttle?: number;
+  readonly boostLevel?: number;
+  readonly pulseLevel?: number;
+  readonly supercruiseLevel?: number;
+  readonly accelSurge?: number;
 }
 
 export interface SoundMetrics {
@@ -19,6 +24,10 @@ export interface SoundMetrics {
   readonly tidalDistortion: number;
   readonly hullStress: number;
   readonly engineGain: number;
+  readonly engineHum: number;
+  readonly engineRoar: number;
+  readonly enginePitch: number;
+  readonly rcsJet: number;
   readonly warpGain: number;
   readonly warpPitch: number;
 }
@@ -42,8 +51,19 @@ export function computeSoundMetrics(input: SoundInput): SoundMetrics {
   const turnStress = clamp01(input.angularSpeed / 2.2) * 0.45;
   const hullStress = clamp01(turnStress + tidalDistortion * 0.75);
 
+  const throttle = clamp01(input.throttle ?? input.thrust);
+  const boost = clamp01(input.boostLevel ?? 0);
+  const pulse = clamp01(input.pulseLevel ?? 0);
+  const supercruise = clamp01(input.supercruiseLevel ?? 0);
+  const accelSurge = clamp01(input.accelSurge ?? 0);
+
   const speedFactor = input.speed > 1 ? clamp01(Math.log10(input.speed) / 13) : 0;
   const engineGain = clamp01((0.04 + 0.52 * input.thrust) * (0.35 + 0.65 * speedFactor));
+  const engineHum = clamp01(
+    0.06 + throttle * 0.34 + input.thrust * 0.16 + boost * 0.22 + pulse * 0.26 + supercruise * 0.15,
+  );
+  const engineRoar = clamp01(throttle * 0.42 + boost * 0.48 + pulse * 0.42 + supercruise * 0.22 + accelSurge * 0.35);
+  const rcsJet = smoothstep(0.06, 0.9, input.angularSpeed);
 
   let warpGain = 0;
   let warpPitch = 0;
@@ -59,6 +79,8 @@ export function computeSoundMetrics(input: SoundInput): SoundMetrics {
     warpPitch = 0.7 * tail;
   }
 
+  const enginePitch = clamp01(throttle * 0.32 + boost * 0.25 + pulse * 0.3 + supercruise * 0.22 + warpPitch * 0.35);
+
   const voidRoomTone = input.inEclipse ? 0.08 : 0.14;
   return {
     voidRoomTone,
@@ -67,6 +89,10 @@ export function computeSoundMetrics(input: SoundInput): SoundMetrics {
     tidalDistortion,
     hullStress,
     engineGain,
+    engineHum,
+    engineRoar,
+    enginePitch,
+    rcsJet,
     warpGain,
     warpPitch,
   };

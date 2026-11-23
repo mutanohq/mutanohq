@@ -35,9 +35,14 @@ function galacticBasis(seed: number): {
   };
 }
 
+export interface SkyHandle {
+  readonly mesh: Mesh;
+  setTravelOffset(offset: readonly [number, number, number]): void;
+}
+
 // The sky behind every star: a tilted galactic band with dark occluding dust rifts, sparse austere nebulae,
-// and ultra-faint distant galaxies.
-export function createSky(seed: number): Mesh {
+// and ultra-faint distant galaxies that subtly parallax across deep interstellar distances.
+export function createSky(seed: number): SkyHandle {
   const basis = galacticBasis(seed);
   const material = new ShaderMaterial({
     side: BackSide,
@@ -46,6 +51,7 @@ export function createSky(seed: number): Mesh {
       seedOffset: { value: [((seed >>> 0) % 997) * 1.37, ((seed >>> 10) % 991) * 0.71, ((seed >>> 20) % 983) * 1.13] },
       galNormal: { value: basis.normal },
       galCore: { value: basis.coreDir },
+      travelOffset: { value: [0, 0, 0] },
     },
     vertexShader: /* glsl */ `
       ${LOG_DEPTH_VERTEX_PARS}
@@ -62,6 +68,7 @@ export function createSky(seed: number): Mesh {
       uniform vec3 seedOffset;
       uniform vec3 galNormal;
       uniform vec3 galCore;
+      uniform vec3 travelOffset;
       varying vec3 vDirection;
 
       vec3 galaxy(vec3 direction) {
@@ -87,6 +94,7 @@ export function createSky(seed: number): Mesh {
 
       void main() {
         vec3 d = normalize(vDirection);
+        vec3 drift = travelOffset * 0.00018;
         float lat = dot(d, galNormal);
         float coreAlign = max(dot(d, galCore), 0.0);
 
@@ -94,16 +102,16 @@ export function createSky(seed: number): Mesh {
         float band = exp(-lat * lat * 26.0);
         float bulge = exp(-lat * lat * 10.0) * pow(coreAlign, 4.0);
         vec3 warp = vec3(
-          fbm(d * 3.0 + seedOffset, 3),
-          fbm(d * 3.0 + seedOffset + 13.7, 3),
-          fbm(d * 3.0 + seedOffset + 29.1, 3)
+          fbm(d * 3.0 + seedOffset + drift * 0.5, 3),
+          fbm(d * 3.0 + seedOffset + 13.7 + drift * 0.5, 3),
+          fbm(d * 3.0 + seedOffset + 29.1 + drift * 0.5, 3)
         ) - 0.5;
-        float starHaze = fbm(d * 6.5 + warp * 0.7 + seedOffset, 5);
-        float fineClumps = fbm(d * 18.0 + seedOffset * 1.4, 3);
+        float starHaze = fbm(d * 6.5 + warp * 0.7 + seedOffset + drift, 5);
+        float fineClumps = fbm(d * 18.0 + seedOffset * 1.4 + drift * 1.4, 3);
 
         // Dark molecular dust lanes along the galactic equator actively occlude the starlight behind them.
-        float riftNoise = fbm(d * 7.5 + warp * 1.4 + seedOffset * 0.6, 5);
-        float riftDetail = fbm(d * 22.0 + seedOffset * 1.9, 3);
+        float riftNoise = fbm(d * 7.5 + warp * 1.4 + seedOffset * 0.6 + drift, 5);
+        float riftDetail = fbm(d * 22.0 + seedOffset * 1.9 + drift * 1.6, 3);
         float riftShape = smoothstep(0.42, 0.68, riftNoise * 0.75 + riftDetail * 0.25);
         float dustLane = exp(-lat * lat * 190.0) * riftShape;
         float occlusion = 1.0 - 0.88 * dustLane;
@@ -114,8 +122,8 @@ export function createSky(seed: number): Mesh {
           + coreTint * (0.018 + 0.02 * starHaze) * bulge) * occlusion;
 
         // Ultra-subtle distant background glow; reachable 3D nebulae live in world space instead.
-        float nebMask = smoothstep(0.62, 0.86, fbm(d * 2.1 + seedOffset * 0.4, 4));
-        float filaments = pow(max(1.0 - abs(fbm(d * 9.0 + warp + seedOffset, 4) * 2.0 - 1.0), 0.0), 3.0);
+        float nebMask = smoothstep(0.62, 0.86, fbm(d * 2.1 + seedOffset * 0.4 + drift * 0.8, 4));
+        float filaments = pow(max(1.0 - abs(fbm(d * 9.0 + warp + seedOffset + drift, 4) * 2.0 - 1.0), 0.0), 3.0);
         vec3 nebTint = mix(vec3(0.45, 0.14, 0.12), vec3(0.14, 0.26, 0.46), fbm(d * 1.7 + seedOffset * 1.1, 3));
         vec3 nebula = nebTint * nebMask * (0.008 + 0.012 * filaments) * (0.25 + 0.75 * band) * (1.0 - 0.65 * dustLane);
 
@@ -129,5 +137,10 @@ export function createSky(seed: number): Mesh {
   sky.scale.setScalar(SKY_RADIUS);
   sky.renderOrder = -1;
   sky.frustumCulled = false;
-  return sky;
+  return {
+    mesh: sky,
+    setTravelOffset: (offset) => {
+      material.uniforms["travelOffset"]!.value = [offset[0], offset[1], offset[2]];
+    },
+  };
 }
