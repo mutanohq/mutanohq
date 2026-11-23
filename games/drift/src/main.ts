@@ -358,8 +358,10 @@ function main(): void {
     return null;
   };
 
-  const activateWorld = (nextWorld: WorldSave): void => {
-    persistCurrentWorld();
+  const activateWorld = (nextWorld: WorldSave, persistPrevious = true): void => {
+    if (persistPrevious) {
+      persistCurrentWorld();
+    }
     currentWorld = nextWorld;
     worlds = upsertWorld(worlds, currentWorld);
     setUrlSeed(currentWorld.seed);
@@ -434,11 +436,27 @@ function main(): void {
       if (worlds.length <= 1) {
         return;
       }
+      const deleted = worlds.find((item) => item.id === id);
+      if (!deleted) {
+        return;
+      }
       worlds = deleteWorld(worlds, id);
       if (currentWorld.id === id) {
         const fallback = mostRecentWorld(worlds)!;
-        activateWorld(fallback);
+        activateWorld(fallback, false);
       }
+      hud.showToast(
+        `Deleted ${deleted.name}`,
+        `Seed ${deleted.seed} removed from saved worlds`,
+        {
+          label: "Undo",
+          onClick: () => {
+            worlds = upsertWorld(worlds, deleted);
+            overlays.refreshIfOpen();
+          },
+        },
+        6000,
+      );
     },
     onShareSeed: (seed) => {
       const share = new URL(window.location.href);
@@ -450,6 +468,9 @@ function main(): void {
       } else {
         hud.showToast(`Universe ${seed}`, share.toString());
       }
+    },
+    onToggleMute: () => {
+      soundscape.toggleMute();
     },
     onToggleBookmark: (entryId) => {
       currentWorld.entries = currentWorld.entries.map((entry) =>

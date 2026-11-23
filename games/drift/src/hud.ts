@@ -38,11 +38,8 @@ const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
   exit: "Dropping from hyperdrive",
 };
 
-// How far in from the screen edge an off-screen target's marker sits, in pixels.
 const EDGE_MARGIN = 28;
-// Black holes closer than this many Schwarzschild radii get the proximity readout.
 const PROXIMITY_RADII = 1e6;
-// A tide this many g head to foot would tear a person apart; the body survives a few dozen only briefly.
 const LETHAL_STRETCH = 100;
 
 export interface HudState {
@@ -63,9 +60,13 @@ export interface HudState {
   readonly target: { readonly body: Body; readonly offset: Vec3 } | null;
   readonly nearest: { readonly body: Body; readonly distance: number } | null;
   readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
-  // Whether black holes pull on the ship.
   readonly pull: boolean;
   readonly scan: ScanState;
+}
+
+export interface ToastAction {
+  readonly label: string;
+  onClick(): void;
 }
 
 function element(id: string): HTMLElement {
@@ -94,12 +95,14 @@ function formatEta(seconds: number): string {
   return `${Math.round(seconds / 86_400)}d`;
 }
 
-// The instruments drawn over the view. Every text goes in through textContent.
+// On-glass cockpit telemetry, optical target reticle, and non-intrusive status toasts.
 export class Hud {
   readonly #root = element("hud");
   readonly #speed = element("hud-speed");
+  readonly #throttleFill = element("hud-throttle-fill");
   readonly #mode = element("hud-mode");
   readonly #audio = element("hud-audio");
+  readonly #crosshair = element("hud-crosshair");
   readonly #nearest = element("hud-nearest");
   readonly #gravity = element("hud-gravity");
   readonly #marker = element("hud-target");
@@ -111,14 +114,23 @@ export class Hud {
   readonly #toast = element("hud-toast");
   readonly #toastTitle = element("hud-toast-title");
   readonly #toastSubtitle = element("hud-toast-subtitle");
+  readonly #toastAction = element("hud-toast-action") as HTMLButtonElement;
   readonly #seed = element("hud-seed");
   readonly #help = element("hud-help");
   readonly #hint = element("hud-hint");
   readonly #projected = new Vector3();
   #toastTimer: number | null = null;
+  #pendingAction: (() => void) | null = null;
 
   constructor(seed: number) {
     this.#seed.textContent = `Universe ${seed}`;
+    this.#toastAction.addEventListener("click", () => {
+      const action = this.#pendingAction;
+      this.hideToast();
+      if (action) {
+        action();
+      }
+    });
   }
 
   setSeed(seed: number, worldName?: string): void {
@@ -128,19 +140,6 @@ export class Hud {
 
   setVisible(visible: boolean): void {
     this.#root.classList.toggle("hidden", !visible);
-  }
-
-  showToast(title: string, subtitle: string): void {
-    this.#toastTitle.textContent = title;
-    this.#toastSubtitle.textContent = subtitle;
-    this.#toast.classList.add("shown");
-    if (this.#toastTimer !== null) {
-      window.clearTimeout(this.#toastTimer);
-    }
-    this.#toastTimer = window.setTimeout(() => {
-      this.#toast.classList.remove("shown");
-      this.#toastTimer = null;
-    }, 3800);
   }
 
   toggle(): void {
@@ -155,6 +154,36 @@ export class Hud {
     this.#hint.classList.toggle("gone", !visible);
   }
 
+  hideToast(): void {
+    this.#toast.classList.remove("shown");
+    this.#pendingAction = null;
+    this.#toastAction.classList.add("hidden");
+    if (this.#toastTimer !== null) {
+      window.clearTimeout(this.#toastTimer);
+      this.#toastTimer = null;
+    }
+  }
+
+  showToast(title: string, subtitle: string, action?: ToastAction, durationMs = 3800): void {
+    this.#toastTitle.textContent = title;
+    this.#toastSubtitle.textContent = subtitle;
+    if (action) {
+      this.#pendingAction = action.onClick;
+      this.#toastAction.textContent = action.label;
+      this.#toastAction.classList.remove("hidden");
+    } else {
+      this.#pendingAction = null;
+      this.#toastAction.classList.add("hidden");
+    }
+    this.#toast.classList.add("shown");
+    if (this.#toastTimer !== null) {
+      window.clearTimeout(this.#toastTimer);
+    }
+    this.#toastTimer = window.setTimeout(() => {
+      this.hideToast();
+    }, durationMs);
+  }
+
   update(state: HudState, camera: PerspectiveCamera): void {
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
@@ -163,6 +192,12 @@ export class Hud {
       const tag = state.mode === "manual" ? ` · ${pct}%${state.boost ? " Boost" : ""}` : "";
       this.#speed.textContent = `${formatSpeed(state.speed)}${tag}`;
     }
+
+    const barWidth = state.warpPhase !== "idle" ? 100 : Math.round(state.throttle * 100);
+    this.#throttleFill.style.width = `${barWidth}%`;
+    this.#throttleFill.classList.toggle("boost", state.boost && state.gear === "normal");
+    this.#throttleFill.classList.toggle("pulse", state.gear !== "normal");
+
     const camLabel =
       state.cameraMode === "orbit" && state.orbitLocked ? "Orbit (locked)" : CAMERA_LABELS[state.cameraMode];
     const modeLabel =
@@ -178,6 +213,7 @@ export class Hud {
     ].filter((part) => part.length > 0);
     this.#mode.textContent = flags.join(" · ");
     this.#audio.textContent = state.muted ? "Muted" : "Sound";
+    this.#crosshair.classList.toggle("hidden", state.cameraMode === "orbit" || state.warpPhase !== "idle");
 
     this.#nearest.textContent = state.nearest
       ? `Nearest: ${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
@@ -208,7 +244,7 @@ export class Hud {
     const distance = Math.hypot(...target.offset);
     let suffix = "";
     if (state.interstellarTarget && state.mode === "manual" && state.warpPhase === "idle") {
-      suffix = " · press J to jump";
+      suffix = " · J to jump";
     } else if (state.closingSpeed > 10 && !state.arrived) {
       const eta = formatEta(distance / state.closingSpeed);
       if (eta) {
@@ -231,7 +267,7 @@ export class Hud {
     } else if (state.scan.status === "scanning") {
       this.#targetScan.textContent = `Scanning ${Math.round(progress * 100)}%`;
     } else if (state.scan.status === "out-of-range") {
-      this.#targetScan.textContent = `Approach within ${formatDistance(state.scan.range)} to scan`;
+      this.#targetScan.textContent = `Close within ${formatDistance(state.scan.range)} to scan`;
     } else {
       this.#targetScan.textContent = "Align crosshair to scan";
     }
@@ -249,7 +285,6 @@ export class Hud {
     }
     const offScreen = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
     if (offScreen) {
-      // Push the marker out along its direction until it meets the screen edge.
       const scale = 1 / Math.max(Math.abs(x), Math.abs(y), 1e-9);
       x *= scale;
       y *= scale;

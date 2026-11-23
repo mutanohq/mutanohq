@@ -183,6 +183,7 @@ export class Input {
       const action = ACTIONS[event.code];
       if (action && !event.repeat) {
         this.#actions.push(action);
+        event.preventDefault();
       }
       if (event.code === "Tab" || event.code === "Space") {
         event.preventDefault();

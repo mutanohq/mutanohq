@@ -1,13 +1,14 @@
 import { offsetOf } from "../flight/reach.ts";
 import { MIN_WARP_DISTANCE } from "../flight/warp.ts";
 import { formatDistance } from "../format.ts";
-import type { Star } from "../universe/bodies.ts";
+import type { BlackHole, Star } from "../universe/bodies.ts";
 import { type Body, describe, nameOf } from "../universe/describe.ts";
 import { offsetTo, type Position } from "../universe/position.ts";
 import type { UniverseSource } from "../universe/source.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 
 export type StarMapTab = "sector" | "system";
+export type SectorFilter = "all" | "star" | "black-hole" | "scanned";
 
 export interface StarMapContext {
   readonly universe: UniverseSource;
@@ -37,6 +38,16 @@ export interface StarMapCallbacks {
 const BASE_SECTOR_RANGE_LY = 420;
 const MAX_STARS_SHOWN = 220;
 const MAX_HOLES_SHOWN = 16;
+const DEFAULT_YAW = 0.55;
+const DEFAULT_PITCH = 0.42;
+
+const COL_INK = "rgb(233 228 217 / 0.86)";
+const COL_DIM = "rgb(171 166 156 / 0.68)";
+const COL_LINE = "rgb(233 228 217 / 0.12)";
+const COL_RING_OUTER = "rgb(217 160 91 / 0.28)";
+const COL_ACCENT = "#d9a05b";
+const COL_SAGE = "#76be96";
+const COL_WARN = "#dd8855";
 
 function rgbCss(color: readonly [number, number, number]): string {
   const r = Math.min(255, Math.max(0, Math.round(color[0] * 255)));
@@ -45,18 +56,22 @@ function rgbCss(color: readonly [number, number, number]): string {
   return `rgb(${r} ${g} ${b})`;
 }
 
-// Interactive 3D Sector & System Map rendered onto a 2D canvas with orbit drag, zoom, and selection.
+// Astrometric 3D Sector & System Map rendered on a 2D canvas with orbit drag, hover tooltips, and list nav.
 export class StarMapOverlay {
   readonly #canvas: HTMLCanvasElement;
+  readonly #hoverTip: HTMLElement;
   readonly #inspector: HTMLElement;
   readonly #rangeNote: HTMLElement;
   readonly #tabSector: HTMLButtonElement;
   readonly #tabSystem: HTMLButtonElement;
+  readonly #filterGroup: HTMLElement;
+  readonly #resetBtn: HTMLButtonElement;
   readonly #callbacks: StarMapCallbacks;
 
   #tab: StarMapTab = "sector";
-  #yaw = 0.55;
-  #pitch = 0.42;
+  #filter: SectorFilter = "all";
+  #yaw = DEFAULT_YAW;
+  #pitch = DEFAULT_PITCH;
   #zoom = 1;
   #systemZoom = 1;
   #dragging = false;
@@ -64,26 +79,60 @@ export class StarMapOverlay {
   #lastX = 0;
   #lastY = 0;
   #selected: Body | null = null;
+  #hovered: ProjectedNode | null = null;
   #nodes: ProjectedNode[] = [];
+  #sectorListBodies: { readonly body: Body; readonly distance: number }[] = [];
   #context: StarMapContext | null = null;
 
   constructor(options: {
     canvas: HTMLCanvasElement;
+    hoverTip: HTMLElement;
     inspector: HTMLElement;
     rangeNote: HTMLElement;
     tabSector: HTMLButtonElement;
     tabSystem: HTMLButtonElement;
+    filterGroup: HTMLElement;
+    resetBtn: HTMLButtonElement;
     callbacks: StarMapCallbacks;
   }) {
     this.#canvas = options.canvas;
+    this.#hoverTip = options.hoverTip;
     this.#inspector = options.inspector;
     this.#rangeNote = options.rangeNote;
     this.#tabSector = options.tabSector;
     this.#tabSystem = options.tabSystem;
+    this.#filterGroup = options.filterGroup;
+    this.#resetBtn = options.resetBtn;
     this.#callbacks = options.callbacks;
 
     this.#tabSector.addEventListener("click", () => this.setTab("sector"));
     this.#tabSystem.addEventListener("click", () => this.setTab("system"));
+    this.#filterGroup.addEventListener("click", (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-filter]");
+      if (!btn) {
+        return;
+      }
+      const next = btn.dataset["filter"] as SectorFilter | undefined;
+      if (!next) {
+        return;
+      }
+      this.#filter = next;
+      for (const item of this.#filterGroup.querySelectorAll<HTMLButtonElement>("[data-filter]")) {
+        item.classList.toggle("active", item === btn);
+      }
+      if (this.#context) {
+        this.render(this.#context);
+      }
+    });
+    this.#resetBtn.addEventListener("click", () => {
+      this.#yaw = DEFAULT_YAW;
+      this.#pitch = DEFAULT_PITCH;
+      this.#zoom = 1;
+      this.#systemZoom = 1;
+      if (this.#context) {
+        this.render(this.#context);
+      }
+    });
     this.#bindCanvasEvents();
   }
 
@@ -91,6 +140,8 @@ export class StarMapOverlay {
     this.#tab = tab;
     this.#tabSector.classList.toggle("active", tab === "sector");
     this.#tabSystem.classList.toggle("active", tab === "system");
+    this.#filterGroup.classList.toggle("hidden", tab !== "sector");
+    this.#hoverTip.classList.add("hidden");
     if (this.#context) {
       this.render(this.#context);
     }
@@ -135,12 +186,36 @@ export class StarMapOverlay {
       }
       this.#yaw += dx * 0.008;
       this.#pitch = Math.min(1.45, Math.max(-1.45, this.#pitch + dy * 0.008));
+      this.#hoverTip.classList.add("hidden");
       if (this.#context) {
         this.render(this.#context);
       }
     });
     window.addEventListener("mouseup", () => {
       this.#dragging = false;
+    });
+    this.#canvas.addEventListener("mousemove", (event) => {
+      if (this.#dragging || !this.#context) {
+        return;
+      }
+      const rect = this.#canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const hit = this.#hitNode(x, y);
+      if (hit) {
+        this.#hovered = hit;
+        this.#hoverTip.textContent = `${nameOf(hit.body)} · ${formatDistance(hit.distanceMetres)}`;
+        this.#hoverTip.style.left = `${Math.min(rect.width - 180, Math.max(10, x + 14))}px`;
+        this.#hoverTip.style.top = `${Math.min(rect.height - 34, Math.max(10, y - 24))}px`;
+        this.#hoverTip.classList.remove("hidden");
+      } else {
+        this.#hovered = null;
+        this.#hoverTip.classList.add("hidden");
+      }
+    });
+    this.#canvas.addEventListener("mouseleave", () => {
+      this.#hovered = null;
+      this.#hoverTip.classList.add("hidden");
     });
     this.#canvas.addEventListener(
       "wheel",
@@ -163,22 +238,25 @@ export class StarMapOverlay {
         return;
       }
       const rect = this.#canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      let best: ProjectedNode | null = null;
-      let bestDist = Infinity;
-      for (const node of this.#nodes) {
-        const d = Math.hypot(node.x - x, node.y - y);
-        if (d <= node.radius + 10 && d < bestDist) {
-          bestDist = d;
-          best = node;
-        }
-      }
-      if (best) {
-        this.#selected = best.body;
+      const hit = this.#hitNode(event.clientX - rect.left, event.clientY - rect.top);
+      if (hit) {
+        this.#selected = hit.body;
         this.render(this.#context);
       }
     });
+  }
+
+  #hitNode(x: number, y: number): ProjectedNode | null {
+    let best: ProjectedNode | null = null;
+    let bestDist = Infinity;
+    for (const node of this.#nodes) {
+      const d = Math.hypot(node.x - x, node.y - y);
+      if (d <= node.radius + 10 && d < bestDist) {
+        bestDist = d;
+        best = node;
+      }
+    }
+    return best;
   }
 
   #resizeCanvas(): void {
@@ -234,9 +312,24 @@ export class StarMapOverlay {
     const reachLy = BASE_SECTOR_RANGE_LY * context.mapRangeMultiplier;
     const cx = width * 0.5;
     const cy = height * 0.5;
-    const scale = Math.min(width, height) * 0.42 * this.#zoom;
+    const scale = Math.min(width, height) * 0.41 * this.#zoom;
 
-    // Coordinate rings on the galactic ecliptic plane (y = 0).
+    // Crossed axes through origin.
+    const axisLeft = this.#projectPoint(-1, 0, 0, cx, cy, scale);
+    const axisRight = this.#projectPoint(1, 0, 0, cx, cy, scale);
+    const axisBack = this.#projectPoint(0, 0, -1, cx, cy, scale);
+    const axisFront = this.#projectPoint(0, 0, 1, cx, cy, scale);
+    ctx.beginPath();
+    ctx.moveTo(axisLeft.x, axisLeft.y);
+    ctx.lineTo(axisRight.x, axisRight.y);
+    ctx.moveTo(axisBack.x, axisBack.y);
+    ctx.lineTo(axisFront.x, axisFront.y);
+    ctx.strokeStyle = "rgb(233 228 217 / 0.06)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Coordinate rings with distance markers.
+    ctx.font = '11px "IBM Plex Mono", monospace';
     for (const ringFraction of [0.25, 0.55, 1.0]) {
       ctx.beginPath();
       const steps = 64;
@@ -249,40 +342,54 @@ export class StarMapOverlay {
           ctx.lineTo(p.x, p.y);
         }
       }
-      ctx.strokeStyle = ringFraction === 1.0 ? "rgb(142 197 255 / 0.22)" : "rgb(232 236 245 / 0.08)";
+      ctx.strokeStyle = ringFraction === 1.0 ? COL_RING_OUTER : COL_LINE;
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      const labelPos = this.#projectPoint(ringFraction, 0, 0, cx, cy, scale);
+      ctx.fillStyle = "rgb(171 166 156 / 0.5)";
+      ctx.fillText(`${Math.round(reachLy * ringFraction)} ly`, labelPos.x + 6, labelPos.y - 4);
     }
 
-    const candidates: { body: Star; offset: [number, number, number]; distance: number }[] = [];
+    const starCandidates: { body: Star; offset: [number, number, number]; distance: number }[] = [];
     for (const star of context.universe.stars) {
       const offset = offsetTo(context.position, star.ly);
       const distance = Math.hypot(offset[0], offset[1], offset[2]);
       const distanceLy = distance / LIGHT_YEAR;
       if (distanceLy <= reachLy || context.scannedIds.has(star.id) || context.visitedStarIds.has(star.id)) {
-        candidates.push({ body: star, offset, distance });
+        starCandidates.push({ body: star, offset, distance });
       }
     }
-    candidates.sort((a, b) => {
+    starCandidates.sort((a, b) => {
       const scoreA = a.body.luminosity / Math.max(0.01, (a.distance / LIGHT_YEAR) ** 2);
       const scoreB = b.body.luminosity / Math.max(0.01, (b.distance / LIGHT_YEAR) ** 2);
       return scoreB - scoreA;
     });
-    const visibleStars = candidates.slice(0, MAX_STARS_SHOWN);
+    const visibleStars = starCandidates.slice(0, MAX_STARS_SHOWN);
 
-    const visibleHoles = context.universe.blackHoles
-      .map((hole) => {
-        const offset = offsetTo(context.position, hole.ly);
-        return { body: hole, offset, distance: Math.hypot(offset[0], offset[1], offset[2]) };
-      })
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, MAX_HOLES_SHOWN);
+    const visibleHoles: { body: BlackHole; offset: [number, number, number]; distance: number }[] =
+      context.universe.blackHoles
+        .map((hole) => {
+          const offset = offsetTo(context.position, hole.ly);
+          return { body: hole, offset, distance: Math.hypot(offset[0], offset[1], offset[2]) };
+        })
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, MAX_HOLES_SHOWN);
 
-    const combined = [...visibleStars, ...visibleHoles];
-    const maxSpanLy = Math.max(
-      reachLy,
-      ...visibleHoles.slice(0, 6).map((h) => Math.min(reachLy * 4, h.distance / LIGHT_YEAR)),
-    );
+    const combined = [...visibleStars, ...visibleHoles].filter((item) => {
+      if (this.#filter === "star") {
+        return item.body.kind === "star";
+      }
+      if (this.#filter === "black-hole") {
+        return item.body.kind === "black-hole";
+      }
+      if (this.#filter === "scanned") {
+        return context.scannedIds.has(item.body.id);
+      }
+      return true;
+    });
+
+    this.#sectorListBodies = [...combined].sort((a, b) => a.distance - b.distance).slice(0, 60);
 
     const nodes: ProjectedNode[] = [];
     for (const entry of combined) {
@@ -297,8 +404,8 @@ export class StarMapOverlay {
       }
       const radius =
         entry.body.kind === "black-hole"
-          ? 5.5
-          : Math.min(5.5, Math.max(2.2, 2 + Math.log10(Math.max(1, entry.body.luminosity))));
+          ? 5.2
+          : Math.min(5.2, Math.max(2.1, 2 + Math.log10(Math.max(1, entry.body.luminosity))));
       nodes.push({ body: entry.body, x: p.x, y: p.y, radius, depth: p.depth, distanceMetres: entry.distance });
     }
     nodes.sort((a, b) => b.depth - a.depth);
@@ -306,10 +413,10 @@ export class StarMapOverlay {
 
     for (const node of nodes) {
       const isSelected = this.#selected?.id === node.body.id;
+      const isHovered = this.#hovered?.body.id === node.body.id;
       const isTarget = context.currentTarget?.id === node.body.id;
       const isScanned = context.scannedIds.has(node.body.id);
 
-      // Subtle vertical stem down to y = 0 plane for spatial readability in 3D.
       const bodyLy = node.body.kind === "planet" ? node.body.star.ly : node.body.ly;
       const baseOffset = offsetTo(context.position, bodyLy);
       const bx = baseOffset[0] / LIGHT_YEAR / reachLy;
@@ -320,16 +427,16 @@ export class StarMapOverlay {
       ctx.beginPath();
       ctx.moveTo(node.x, node.y);
       ctx.lineTo(floor.x, floor.y);
-      ctx.strokeStyle = "rgb(232 236 245 / 0.1)";
+      ctx.strokeStyle = "rgb(233 228 217 / 0.08)";
       ctx.lineWidth = 1;
       ctx.stroke();
 
       if (node.body.kind === "black-hole") {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
-        ctx.fillStyle = "#040508";
+        ctx.fillStyle = "#07080a";
         ctx.fill();
-        ctx.strokeStyle = "#ffae78";
+        ctx.strokeStyle = COL_WARN;
         ctx.lineWidth = 1.6;
         ctx.stroke();
       } else if (node.body.kind === "star") {
@@ -342,15 +449,15 @@ export class StarMapOverlay {
       if (isScanned) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius + 3, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgb(126 224 168 / 0.75)";
+        ctx.strokeStyle = COL_SAGE;
         ctx.lineWidth = 1.2;
         ctx.stroke();
       }
-      if (isTarget || isSelected) {
+      if (isTarget || isSelected || isHovered) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius + 6, 0, Math.PI * 2);
-        ctx.strokeStyle = isSelected ? "#8ec5ff" : "rgb(232 236 245 / 0.7)";
-        ctx.lineWidth = isSelected ? 1.8 : 1.2;
+        ctx.strokeStyle = isSelected ? COL_ACCENT : COL_INK;
+        ctx.lineWidth = isSelected ? 1.8 : 1.1;
         ctx.stroke();
       }
       if (
@@ -358,8 +465,8 @@ export class StarMapOverlay {
         isTarget ||
         (node.body.kind === "black-hole" && node.distanceMetres / LIGHT_YEAR <= reachLy * 2.5)
       ) {
-        ctx.fillStyle = isSelected ? "#8ec5ff" : "rgb(232 236 245 / 0.72)";
-        ctx.font = "12px Nunito, system-ui, sans-serif";
+        ctx.fillStyle = isSelected ? COL_ACCENT : COL_DIM;
+        ctx.font = '11.5px "IBM Plex Sans", sans-serif';
         ctx.fillText(nameOf(node.body), node.x + node.radius + 8, node.y + 4);
       }
     }
@@ -371,14 +478,12 @@ export class StarMapOverlay {
     ctx.lineTo(shipPt.x + 5, shipPt.y + 5);
     ctx.lineTo(shipPt.x - 5, shipPt.y + 5);
     ctx.closePath();
-    ctx.fillStyle = "#8ec5ff";
+    ctx.fillStyle = COL_ACCENT;
     ctx.fill();
 
-    // Horizon label.
-    ctx.fillStyle = "rgb(232 236 245 / 0.45)";
-    ctx.font = "12px Nunito, system-ui, sans-serif";
-    ctx.fillText(`Drag to orbit 3D · Scroll to zoom · Outer ring ${Math.round(reachLy)} ly`, 14, height - 14);
-    void maxSpanLy;
+    ctx.fillStyle = COL_DIM;
+    ctx.font = '11.5px "IBM Plex Mono", monospace';
+    ctx.fillText("Drag to orbit · Scroll to zoom · Outer ring " + `${Math.round(reachLy)} ly`, 14, height - 14);
   }
 
   #drawSystem(context: StarMapContext): void {
@@ -415,26 +520,29 @@ export class StarMapOverlay {
     );
     const cx = width * 0.5;
     const cy = height * 0.5;
-    const mapRadius = (Math.min(width, height) * 0.43 * this.#systemZoom) / maxOrbit;
+    const mapRadius = (Math.min(width, height) * 0.42 * this.#systemZoom) / maxOrbit;
     const starOffset = offsetTo(context.position, host.ly);
     const nodes: ProjectedNode[] = [];
 
-    // Orbits.
     for (const planet of planets) {
       const r = planet.orbit * mapRadius;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgb(232 236 245 / 0.14)";
+      ctx.strokeStyle = COL_LINE;
       ctx.lineWidth = 1;
       ctx.stroke();
 
       const worldOff = offsetOf(planet, context.position, context.time);
       const rx = worldOff[0] - starOffset[0];
       const rz = worldOff[2] - starOffset[2];
-      const sx = cx + rx * mapRadius;
-      const sy = cy + rz * mapRadius;
-      const distMetres = Math.hypot(worldOff[0], worldOff[1], worldOff[2]);
-      nodes.push({ body: planet, x: sx, y: sy, radius: 6, depth: 0, distanceMetres: distMetres });
+      nodes.push({
+        body: planet,
+        x: cx + rx * mapRadius,
+        y: cy + rz * mapRadius,
+        radius: 5.5,
+        depth: 0,
+        distanceMetres: Math.hypot(worldOff[0], worldOff[1], worldOff[2]),
+      });
     }
 
     for (const nebula of nebulae) {
@@ -443,9 +551,9 @@ export class StarMapOverlay {
       const nr = Math.max(12, nebula.radius * mapRadius);
       ctx.beginPath();
       ctx.arc(nx, nz, nr, 0, Math.PI * 2);
-      ctx.fillStyle = "rgb(180 120 140 / 0.16)";
+      ctx.fillStyle = "rgb(200 130 120 / 0.14)";
       ctx.fill();
-      ctx.strokeStyle = "rgb(220 150 170 / 0.35)";
+      ctx.strokeStyle = "rgb(217 160 91 / 0.35)";
       ctx.setLineDash([4, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -454,18 +562,18 @@ export class StarMapOverlay {
         body: nebula,
         x: nx,
         y: nz,
-        radius: 9,
+        radius: 8,
         depth: 0,
         distanceMetres: Math.hypot(nebOff[0], nebOff[1], nebOff[2]),
       });
     }
 
-    // Host star at center.
-    nodes.push({ body: host, x: cx, y: cy, radius: 9, depth: 0, distanceMetres: hostDist });
+    nodes.push({ body: host, x: cx, y: cy, radius: 8.5, depth: 0, distanceMetres: hostDist });
     this.#nodes = nodes;
 
     for (const node of nodes) {
       const isSelected = this.#selected?.id === node.body.id;
+      const isHovered = this.#hovered?.body.id === node.body.id;
       const isTarget = context.currentTarget?.id === node.body.id;
       const isScanned = context.scannedIds.has(node.body.id);
       ctx.beginPath();
@@ -473,7 +581,7 @@ export class StarMapOverlay {
       if (node.body.kind === "star") {
         ctx.fillStyle = rgbCss(node.body.color);
       } else if (node.body.kind === "nebula") {
-        ctx.fillStyle = "rgb(215 140 165 / 0.85)";
+        ctx.fillStyle = "rgb(217 160 91 / 0.78)";
       } else if (node.body.kind === "planet") {
         ctx.fillStyle = rgbCss(node.body.palette[1]);
       }
@@ -481,25 +589,25 @@ export class StarMapOverlay {
       if (isScanned) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius + 3, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgb(126 224 168 / 0.85)";
+        ctx.strokeStyle = COL_SAGE;
         ctx.lineWidth = 1.4;
         ctx.stroke();
       }
-      if (isSelected || isTarget) {
+      if (isSelected || isTarget || isHovered) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius + 6, 0, Math.PI * 2);
-        ctx.strokeStyle = isSelected ? "#8ec5ff" : "rgb(232 236 245 / 0.7)";
+        ctx.strokeStyle = isSelected ? COL_ACCENT : COL_INK;
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
-      ctx.fillStyle = isSelected ? "#8ec5ff" : "rgb(232 236 245 / 0.78)";
-      ctx.font = "12px Nunito, system-ui, sans-serif";
-      const labelY = node.body.kind === "star" ? node.y - node.radius - 6 : node.y + 4;
-      const labelX = node.body.kind === "star" ? node.x - 14 : node.x + node.radius + 7;
+      ctx.fillStyle = isSelected ? COL_ACCENT : COL_DIM;
+      ctx.font = '11.5px "IBM Plex Sans", sans-serif';
+      const labelY =
+        node.body.kind === "star" ? node.y - node.radius - 7 : node.body.kind === "nebula" ? node.y + 16 : node.y + 4;
+      const labelX = node.body.kind === "star" ? node.x - 16 : node.x + node.radius + 7;
       ctx.fillText(nameOf(node.body), labelX, labelY);
     }
 
-    // Ship position relative to host star.
     const shipX = cx - starOffset[0] * mapRadius;
     const shipZ = cy - starOffset[2] * mapRadius;
     ctx.beginPath();
@@ -507,17 +615,22 @@ export class StarMapOverlay {
     ctx.lineTo(shipX + 5, shipZ + 5);
     ctx.lineTo(shipX - 5, shipZ + 5);
     ctx.closePath();
-    ctx.fillStyle = "#8ec5ff";
+    ctx.fillStyle = COL_ACCENT;
     ctx.fill();
 
-    ctx.fillStyle = "rgb(232 236 245 / 0.45)";
-    ctx.font = "12px Nunito, system-ui, sans-serif";
-    ctx.fillText(`Host star: ${nameOf(host)} · Click any world or nebula to plot`, 14, height - 14);
+    ctx.fillStyle = COL_DIM;
+    ctx.font = '11.5px "IBM Plex Mono", monospace';
+    ctx.fillText(`Host star: ${nameOf(host)} · Click any world or select from list`, 14, height - 14);
   }
 
   #renderInspector(context: StarMapContext): void {
     this.#inspector.textContent = "";
     const selected = this.#selected;
+
+    const header = document.createElement("div");
+    header.className = "inspector-header";
+    const list = document.createElement("div");
+    list.className = "inspector-list";
 
     if (this.#tab === "system") {
       let host: Star | null = null;
@@ -529,43 +642,30 @@ export class StarMapOverlay {
           host = star;
         }
       }
+      header.textContent = host ? `${nameOf(host)} System` : "System Bodies";
       if (host) {
-        const heading = document.createElement("div");
-        heading.className = "inspector-group-label";
-        heading.textContent = `${nameOf(host)} System`;
-        this.#inspector.appendChild(heading);
-
-        const list = document.createElement("div");
-        list.className = "inspector-list";
         const systemBodies: Body[] = [host, ...context.universe.planetsOf(host), ...context.universe.nebulaeOf(host)];
         for (const body of systemBodies) {
-          const item = document.createElement("button");
-          item.type = "button";
-          item.className = "inspector-item";
-          if (selected?.id === body.id) {
-            item.classList.add("active");
-          }
-          const left = document.createElement("span");
-          left.textContent = `${nameOf(body)}${context.scannedIds.has(body.id) ? " ✓" : ""}`;
-          const right = document.createElement("span");
-          right.className = "dim";
-          right.textContent = body.kind === "star" ? "Host Star" : describe(body);
-          item.append(left, right);
-          item.addEventListener("click", () => {
-            this.#selected = body;
-            this.render(context);
-          });
-          list.appendChild(item);
+          list.appendChild(this.#makeListRow(body, body.kind === "star" ? "Host Star" : describe(body), context));
         }
-        this.#inspector.appendChild(list);
+      }
+    } else {
+      header.textContent = "Charted Sector Signals";
+      for (const item of this.#sectorListBodies) {
+        list.appendChild(this.#makeListRow(item.body, formatDistance(item.distance), context));
       }
     }
 
+    this.#inspector.append(header, list);
+
+    const detail = document.createElement("div");
+    detail.className = "inspector-detail";
     if (!selected) {
       const empty = document.createElement("p");
-      empty.className = "dim";
-      empty.textContent = "Click any star, planet, nebula, or black hole on the map to inspect and plot a course.";
-      this.#inspector.appendChild(empty);
+      empty.className = "muted";
+      empty.textContent = "Select a celestial body on the chart or list to inspect telemetry and plot a course.";
+      detail.appendChild(empty);
+      this.#inspector.appendChild(detail);
       return;
     }
 
@@ -574,17 +674,14 @@ export class StarMapOverlay {
     const isScanned = context.scannedIds.has(selected.id);
     const canJump = distance >= MIN_WARP_DISTANCE;
 
-    const card = document.createElement("div");
-    card.className = "inspector-detail";
-
     const title = document.createElement("h3");
     title.textContent = nameOf(selected);
     const kind = document.createElement("div");
-    kind.className = "dim";
+    kind.className = "muted";
     kind.textContent = describe(selected);
     const distLine = document.createElement("div");
     distLine.className = "meta";
-    distLine.textContent = `Distance: ${formatDistance(distance)} · ${isScanned ? "Cataloged in Codex" : "Unscanned"}`;
+    distLine.textContent = `Distance ${formatDistance(distance)} · ${isScanned ? "Cataloged" : "Unscanned"}`;
 
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -609,7 +706,27 @@ export class StarMapOverlay {
     });
     actions.appendChild(flyBtn);
 
-    card.append(title, kind, distLine, actions);
-    this.#inspector.appendChild(card);
+    detail.append(title, kind, distLine, actions);
+    this.#inspector.appendChild(detail);
+  }
+
+  #makeListRow(body: Body, rightText: string, context: StarMapContext): HTMLButtonElement {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "inspector-item";
+    if (this.#selected?.id === body.id) {
+      item.classList.add("active");
+    }
+    const left = document.createElement("span");
+    left.textContent = `${nameOf(body)}${context.scannedIds.has(body.id) ? " ✓" : ""}`;
+    const right = document.createElement("span");
+    right.className = "inspector-item-meta";
+    right.textContent = rightText;
+    item.append(left, right);
+    item.addEventListener("click", () => {
+      this.#selected = body;
+      this.render(context);
+    });
+    return item;
   }
 }

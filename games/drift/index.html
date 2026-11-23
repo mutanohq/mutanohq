@@ -9,179 +9,302 @@
   </head>
   <body>
     <canvas id="view"></canvas>
+
     <div id="hud">
-      <div class="panel top-left">
+      <div class="hud-telemetry">
         <div id="hud-speed" class="speed"></div>
+        <div class="throttle-track" aria-hidden="true">
+          <div id="hud-throttle-fill" class="throttle-fill"></div>
+        </div>
         <div id="hud-mode" class="mode"></div>
       </div>
-      <div id="hud-top-right" class="panel top-right">
-        <span id="hud-seed"></span>
-        ·
-        <button id="btn-hud-map" type="button" class="hud-link">
+
+      <nav id="hud-top-right" class="hud-nav" aria-label="Instruments">
+        <span id="hud-seed" class="nav-meta"></span>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <button id="btn-hud-map" type="button" class="nav-btn">
           Map
-          <span class="key">N</span>
+          <kbd>N</kbd>
         </button>
-        <button id="btn-hud-codex" type="button" class="hud-link">
+        <button id="btn-hud-codex" type="button" class="nav-btn">
           Codex
-          <span class="key">K</span>
+          <kbd>K</kbd>
         </button>
-        <button id="btn-hud-pause" type="button" class="hud-link">
+        <button id="btn-hud-pause" type="button" class="nav-btn">
           Menu
-          <span class="key">P</span>
+          <kbd>Esc</kbd>
         </button>
-        <span id="hud-audio">Sound</span>
-        ·
-        <span class="key">?</span>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <button id="hud-audio" type="button" class="nav-btn" aria-label="Toggle sound">Sound</button>
+        <button id="btn-hud-help" type="button" class="nav-btn" aria-label="Show controls">
+          <kbd>?</kbd>
+        </button>
+      </nav>
+
+      <div id="hud-crosshair" class="crosshair" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22">
+          <line x1="12" y1="2" x2="12" y2="7" />
+          <line x1="12" y1="17" x2="12" y2="22" />
+          <line x1="2" y1="12" x2="7" y2="12" />
+          <line x1="17" y1="12" x2="22" y2="12" />
+        </svg>
       </div>
-      <div class="panel bottom-left">
+
+      <div class="hud-proximity">
         <div id="hud-gravity" class="gravity"></div>
-        <div id="hud-nearest"></div>
+        <div id="hud-nearest" class="nearest"></div>
       </div>
+
       <div id="hud-target" class="target">
         <div class="bracket">
-          <svg class="scan-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <svg class="reticle" viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M9 3H3V9M27 3H33V9M3 27V33H9M27 33H33V27" />
             <circle class="scan-track" cx="18" cy="18" r="15" />
             <circle id="hud-scan-arc" class="scan-arc" cx="18" cy="18" r="15" />
           </svg>
         </div>
         <div class="label">
           <div id="hud-target-name" class="name"></div>
-          <div id="hud-target-kind"></div>
-          <div id="hud-target-distance"></div>
+          <div id="hud-target-kind" class="target-meta"></div>
+          <div id="hud-target-distance" class="target-meta"></div>
           <div id="hud-target-scan" class="scan-status"></div>
         </div>
       </div>
-      <div id="hud-toast" class="toast" aria-live="polite">
-        <div id="hud-toast-title" class="toast-title"></div>
-        <div id="hud-toast-subtitle" class="toast-sub"></div>
-      </div>
+
       <div id="hud-hint" class="hint">
-        Left-click to steer, W/S throttle, Shift boost, Space Pulse Drive, T target, F fly, N map, K codex,
-        <span class="key">?</span>
-        controls.
-      </div>
-      <div id="hud-help" class="help">
-        <h2>Controls</h2>
-        <dl>
-          <dt>Left click</dt>
-          <dd>Steer with the mouse (Esc lets go)</dd>
-          <dt>Right drag / O</dt>
-          <dd>Free-orbit camera around the ship</dd>
-          <dt>R</dt>
-          <dd>Re-center camera behind ship</dd>
-          <dt>Arrows / Q E</dt>
-          <dd>Turn &amp; roll</dd>
-          <dt>W S / Wheel</dt>
-          <dd>Throttle 0–100% (wheel zooms while orbiting)</dd>
-          <dt>Shift</dt>
-          <dd>Boost thrusters</dd>
-          <dt>Space / Tab</dt>
-          <dd>Toggle Pulse Drive (fast system crossing)</dd>
-          <dt>X</dt>
-          <dd>Cut throttle &amp; stop</dd>
-          <dt>T / B</dt>
-          <dd>Target what is in your crosshair / nearest black hole</dd>
-          <dt>F / J</dt>
-          <dd>Fly to target / Hyperdrive jump</dd>
-          <dt>C</dt>
-          <dd>Start or stop Auto-Tour</dd>
-          <dt>N / K / P</dt>
-          <dd>3D Star Map / Discovery Codex / Pause &amp; Settings</dd>
-          <dt>V / G / M / H</dt>
-          <dd>Cockpit / Black-hole pull / Mute / Hide HUD</dd>
-        </dl>
-        <p>
-          Approach within scan range while targeting a world, star, nebula, or black hole to record it in your Codex.
-        </p>
-        <p class="credit">
-          The ship is based on
-          <a href="https://sketchfab.com/3d-models/spaceship-6164a883f57f4f13938c3c5999bc0e1f">"SpaceShip"</a>
-          by
-          <a href="https://sketchfab.com/JazOone">JazOone</a>
-          , licensed under
-          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
-          .
-        </p>
+        Click steer ·
+        <kbd>W</kbd>
+        /
+        <kbd>S</kbd>
+        throttle ·
+        <kbd>Space</kbd>
+        Pulse ·
+        <kbd>T</kbd>
+        target ·
+        <kbd>N</kbd>
+        map ·
+        <kbd>K</kbd>
+        codex ·
+        <kbd>?</kbd>
       </div>
     </div>
 
-    <div id="overlay-title" class="overlay overlay-title" aria-hidden="true">
+    <aside id="hud-help" class="help" aria-label="Flight controls reference">
+      <div class="sheet-head">
+        <h2>Controls</h2>
+        <button id="help-close" type="button" class="btn subtle">
+          Close
+          <kbd>Esc</kbd>
+        </button>
+      </div>
+      <dl>
+        <dt>Left click</dt>
+        <dd>
+          Steer with mouse (
+          <kbd>Esc</kbd>
+          releases cursor)
+        </dd>
+        <dt>
+          Right drag /
+          <kbd>O</kbd>
+        </dt>
+        <dd>Free-orbit camera around the ship</dd>
+        <dt><kbd>R</kbd></dt>
+        <dd>Re-center camera behind ship</dd>
+        <dt>
+          Arrows /
+          <kbd>Q</kbd>
+          <kbd>E</kbd>
+        </dt>
+        <dd>Turn &amp; roll</dd>
+        <dt>
+          <kbd>W</kbd>
+          <kbd>S</kbd>
+          / Wheel
+        </dt>
+        <dd>Throttle 0–100% (wheel zooms while orbiting)</dd>
+        <dt><kbd>Shift</kbd></dt>
+        <dd>Boost thrusters</dd>
+        <dt>
+          <kbd>Space</kbd>
+          /
+          <kbd>Tab</kbd>
+        </dt>
+        <dd>Toggle Pulse Drive (fast system crossing)</dd>
+        <dt><kbd>X</kbd></dt>
+        <dd>Cut throttle &amp; stop</dd>
+        <dt>
+          <kbd>T</kbd>
+          /
+          <kbd>B</kbd>
+        </dt>
+        <dd>Target in crosshair / nearest black hole</dd>
+        <dt>
+          <kbd>F</kbd>
+          /
+          <kbd>J</kbd>
+        </dt>
+        <dd>Fly to target / Hyperdrive jump</dd>
+        <dt><kbd>C</kbd></dt>
+        <dd>Toggle Auto-Tour</dd>
+        <dt>
+          <kbd>N</kbd>
+          /
+          <kbd>K</kbd>
+          /
+          <kbd>P</kbd>
+        </dt>
+        <dd>Star Map / Discovery Codex / Flight Menu</dd>
+        <dt>
+          <kbd>V</kbd>
+          /
+          <kbd>G</kbd>
+          /
+          <kbd>M</kbd>
+          /
+          <kbd>H</kbd>
+        </dt>
+        <dd>Cockpit / Black-hole pull / Sound / Hide HUD</dd>
+      </dl>
+      <p class="help-note">
+        Approach within scanner range while holding target lock to catalog any world, star, nebula, or black hole.
+      </p>
+      <p class="credit">
+        Ship mesh adapted from
+        <a href="https://sketchfab.com/3d-models/spaceship-6164a883f57f4f13938c3c5999bc0e1f">"SpaceShip"</a>
+        by
+        <a href="https://sketchfab.com/JazOone">JazOone</a>
+        (
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+        ).
+      </p>
+    </aside>
+
+    <div id="hud-toast" class="toast" role="status" aria-live="polite">
+      <div class="toast-copy">
+        <div id="hud-toast-title" class="toast-title"></div>
+        <div id="hud-toast-subtitle" class="toast-sub"></div>
+      </div>
+      <button id="hud-toast-action" type="button" class="btn subtle hidden"></button>
+    </div>
+
+    <section id="overlay-title" class="overlay overlay-title" aria-label="Drift title screen" aria-hidden="true">
       <div class="title-stack">
         <h1>DRIFT</h1>
-        <p class="title-lead">Cross the quiet dark between worlds, survive the scale, and chart what you find.</p>
-        <div id="title-world-meta" class="title-meta"></div>
+        <p class="title-lead">Cross the quiet dark between worlds, endure the scale, and chart what waits there.</p>
+        <dl id="title-world-meta" class="title-meta"></dl>
         <div class="title-actions">
-          <button id="title-continue" type="button" class="btn primary large">Continue</button>
-          <button id="title-worlds" type="button" class="btn large">Worlds</button>
+          <button id="title-continue" type="button" class="btn primary large">Launch Ship</button>
+          <button id="title-worlds" type="button" class="btn large">Worlds &amp; Seeds</button>
           <button id="title-settings" type="button" class="btn large">Settings</button>
         </div>
         <div class="title-keys">
           <span>
-            <strong>W / S</strong>
-            Throttle ·
-            <strong>Space</strong>
-            Pulse ·
-            <strong>T</strong>
-            Target ·
-            <strong>N</strong>
-            Map ·
-            <strong>K</strong>
+            <kbd>W</kbd>
+            /
+            <kbd>S</kbd>
+            Throttle
+          </span>
+          <span>
+            <kbd>Space</kbd>
+            Pulse
+          </span>
+          <span>
+            <kbd>T</kbd>
+            Target
+          </span>
+          <span>
+            <kbd>N</kbd>
+            Map
+          </span>
+          <span>
+            <kbd>K</kbd>
             Codex
           </span>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div id="overlay-worlds" class="overlay overlay-modal" aria-hidden="true">
-      <div class="dialog dialog-medium">
-        <div class="dialog-header">
+    <section
+      id="overlay-worlds"
+      class="overlay overlay-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="worlds-title"
+      aria-hidden="true"
+    >
+      <div class="sheet sheet-worlds">
+        <div class="sheet-head">
           <div>
-            <h2>Worlds &amp; Seeds</h2>
-            <p class="dim">Each world saves its Codex entries, bookmarks, milestones, and ship position locally.</p>
+            <h2 id="worlds-title">Worlds &amp; Seeds</h2>
+            <p class="muted">Codex entries, field notes, milestones, and ship coordinates save locally per world.</p>
           </div>
-          <button id="worlds-close" type="button" class="btn">Close</button>
+          <button id="worlds-close" type="button" class="btn">
+            Close
+            <kbd>Esc</kbd>
+          </button>
         </div>
-        <div class="dialog-body worlds-layout">
+        <div class="worlds-layout">
           <div class="worlds-list-wrap">
-            <h3>Saved Worlds</h3>
+            <h3 class="section-label">Saved Worlds</h3>
             <div id="worlds-list" class="worlds-list"></div>
           </div>
-          <form id="worlds-create-form" class="worlds-create">
-            <h3>New World</h3>
-            <label>
-              <span>Name</span>
-              <input id="world-new-name" type="text" maxlength="40" placeholder="Kepler Reach" />
+          <form id="worlds-create-form" class="worlds-create" novalidate>
+            <h3 class="section-label">New World</h3>
+            <label class="field">
+              <span>World name</span>
+              <input id="world-new-name" type="text" maxlength="40" placeholder="Optional label" />
             </label>
-            <label>
+            <label class="field">
               <span>Seed (0–4294967295)</span>
               <div class="seed-row">
-                <input id="world-new-seed" type="text" inputmode="numeric" placeholder="Random seed" />
+                <input id="world-new-seed" type="text" inputmode="numeric" placeholder="Leave blank for random" />
                 <button id="world-random-seed" type="button" class="btn">Random</button>
               </div>
+              <span id="world-seed-error" class="field-error" role="alert"></span>
             </label>
-            <label>
-              <span>Universe Mode</span>
+            <label class="field">
+              <span>Universe mode</span>
               <select id="world-new-mode">
                 <option value="procedural">Procedural Universe (Infinite Seeded)</option>
-                <option value="real" disabled>Real Galaxy (Solar System + HYG — Phase 3)</option>
+                <option value="real" disabled>Real Galaxy — Solar System + HYG (Phase 3)</option>
               </select>
             </label>
             <button type="submit" class="btn primary">Create &amp; Launch</button>
           </form>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div id="overlay-codex" class="overlay overlay-modal" aria-hidden="true">
-      <div class="dialog dialog-wide">
-        <div class="dialog-header">
+    <section
+      id="overlay-codex"
+      class="overlay overlay-console"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="codex-title"
+      aria-hidden="true"
+    >
+      <div class="console">
+        <div class="sheet-head">
           <div>
-            <h2>Discovery Codex</h2>
-            <p id="codex-summary" class="dim"></p>
+            <h2 id="codex-title">Discovery Codex</h2>
+            <p id="codex-summary" class="muted"></p>
           </div>
-          <button id="codex-close" type="button" class="btn">Close</button>
+          <div class="head-controls">
+            <input
+              id="codex-search"
+              type="search"
+              class="search-input"
+              placeholder="Filter by name or trait..."
+              aria-label="Filter codex entries"
+            />
+            <button id="codex-close" type="button" class="btn">
+              Close
+              <kbd>Esc</kbd>
+            </button>
+          </div>
         </div>
-        <div id="codex-tabs" class="tabs">
+        <div id="codex-tabs" class="tab-bar" role="tablist">
           <button type="button" class="tab active" data-tab="all">All</button>
           <button type="button" class="tab" data-tab="planet">Planets</button>
           <button type="button" class="tab" data-tab="star">Stars</button>
@@ -190,94 +313,151 @@
           <button type="button" class="tab" data-tab="bookmarks">Bookmarks</button>
           <button type="button" class="tab" data-tab="milestones">Milestones</button>
         </div>
-        <div id="codex-content" class="dialog-body codex-body">
+        <div id="codex-content" class="codex-body">
           <div id="codex-list" class="codex-list"></div>
           <div id="codex-detail" class="codex-detail"></div>
-          <div id="codex-milestones" class="milestones-grid hidden"></div>
+          <div id="codex-milestones" class="milestones-ledger hidden"></div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div id="overlay-map" class="overlay overlay-modal" aria-hidden="true">
-      <div class="dialog dialog-wide">
-        <div class="dialog-header">
+    <section
+      id="overlay-map"
+      class="overlay overlay-console"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="map-title"
+      aria-hidden="true"
+    >
+      <div class="console">
+        <div class="sheet-head">
           <div>
-            <h2>Star Map</h2>
-            <p id="map-range-note" class="dim"></p>
+            <h2 id="map-title">Star Map</h2>
+            <p id="map-range-note" class="muted"></p>
           </div>
-          <div class="header-actions">
-            <div class="tabs compact">
-              <button id="map-tab-sector" type="button" class="tab active">Sector (3D)</button>
-              <button id="map-tab-system" type="button" class="tab">Current System</button>
+          <div class="head-controls">
+            <div id="map-filters" class="seg-group" aria-label="Sector filter">
+              <button type="button" class="seg active" data-filter="all">All</button>
+              <button type="button" class="seg" data-filter="star">Stars</button>
+              <button type="button" class="seg" data-filter="black-hole">Holes</button>
+              <button type="button" class="seg" data-filter="scanned">Cataloged</button>
             </div>
-            <button id="map-close" type="button" class="btn">Close</button>
+            <div class="seg-group" role="tablist">
+              <button id="map-tab-sector" type="button" class="seg active">Sector (3D)</button>
+              <button id="map-tab-system" type="button" class="seg">Current System</button>
+            </div>
+            <button id="map-close" type="button" class="btn">
+              Close
+              <kbd>Esc</kbd>
+            </button>
           </div>
         </div>
-        <div class="dialog-body map-body">
-          <canvas id="map-canvas" class="map-canvas"></canvas>
+        <div class="map-body">
+          <div class="map-stage">
+            <canvas id="map-canvas" class="map-canvas"></canvas>
+            <div id="map-hover-tip" class="map-hover-tip hidden"></div>
+            <button id="map-reset-view" type="button" class="btn subtle map-reset">Reset View</button>
+          </div>
           <div id="map-inspector" class="map-inspector"></div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <div id="overlay-pause" class="overlay overlay-modal" aria-hidden="true">
-      <div class="dialog dialog-narrow">
-        <div class="dialog-header">
+    <section
+      id="overlay-pause"
+      class="overlay overlay-rail"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pause-title-heading"
+      aria-hidden="true"
+    >
+      <div class="rail">
+        <div class="sheet-head">
           <div>
-            <h2>Flight Menu &amp; Settings</h2>
-            <p id="pause-world-name" class="dim"></p>
+            <h2 id="pause-title-heading">Flight Console</h2>
+            <p id="pause-world-name" class="muted"></p>
           </div>
           <button id="pause-resume" type="button" class="btn primary">Resume</button>
         </div>
-        <div class="dialog-body pause-body">
-          <div class="pause-nav">
-            <button id="pause-map" type="button" class="btn">Star Map (N)</button>
-            <button id="pause-codex" type="button" class="btn">Discovery Codex (K)</button>
-            <button id="pause-worlds" type="button" class="btn">Worlds</button>
-            <button id="pause-title" type="button" class="btn">Title Screen</button>
-          </div>
-          <div class="settings-grid">
-            <label>
-              <span>Graphics Quality</span>
-              <select id="setting-quality">
-                <option value="low">Low (1x scale, no bloom)</option>
-                <option value="medium">Medium (1.5x scale)</option>
-                <option value="high">High (up to 2x scale + bloom)</option>
-              </select>
-            </label>
-            <label>
-              <span>
-                Field of View
-                <strong id="setting-fov-val">66°</strong>
+        <div class="rail-body">
+          <nav class="rail-nav" aria-label="Console navigation">
+            <button id="pause-map" type="button" class="rail-link">
+              <span>Star Map</span>
+              <kbd>N</kbd>
+            </button>
+            <button id="pause-codex" type="button" class="rail-link">
+              <span>Discovery Codex</span>
+              <kbd>K</kbd>
+            </button>
+            <button id="pause-worlds" type="button" class="rail-link">
+              <span>Worlds &amp; Seeds</span>
+            </button>
+            <button id="pause-title" type="button" class="rail-link">
+              <span>Return to Title</span>
+            </button>
+          </nav>
+
+          <div class="rail-section">
+            <div class="rail-section-head">
+              <h3 class="section-label">Settings</h3>
+              <button id="setting-reset" type="button" class="text-action">Reset defaults</button>
+            </div>
+
+            <div class="setting-block">
+              <span class="setting-label">Graphics Quality</span>
+              <div id="setting-quality-group" class="seg-group full" role="group" aria-label="Graphics quality">
+                <button type="button" class="seg" data-quality="low">Low</button>
+                <button type="button" class="seg" data-quality="medium">Medium</button>
+                <button type="button" class="seg" data-quality="high">High</button>
+              </div>
+            </div>
+
+            <label class="setting-block">
+              <span class="setting-row-head">
+                <span>Field of View</span>
+                <strong id="setting-fov-val" class="mono">66°</strong>
               </span>
               <input id="setting-fov" type="range" min="50" max="85" step="1" />
             </label>
-            <label>
-              <span>
-                Mouse Sensitivity
-                <strong id="setting-sens-val">1.0x</strong>
+
+            <label class="setting-block">
+              <span class="setting-row-head">
+                <span>Mouse Sensitivity</span>
+                <strong id="setting-sens-val" class="mono">1.0x</strong>
               </span>
               <input id="setting-sens" type="range" min="0.3" max="2.5" step="0.1" />
             </label>
-            <label>
-              <span>
-                Audio Volume
-                <strong id="setting-vol-val">75%</strong>
+
+            <label class="setting-block">
+              <span class="setting-row-head">
+                <span>Audio Volume</span>
+                <strong id="setting-vol-val" class="mono">75%</strong>
               </span>
               <input id="setting-vol" type="range" min="0" max="100" step="5" />
             </label>
-            <label class="checkbox-row">
-              <input id="setting-invert-y" type="checkbox" />
+
+            <label class="switch-row">
               <span>Invert Pitch Axis</span>
+              <span class="switch">
+                <input id="setting-invert-y" type="checkbox" />
+                <span class="switch-track"></span>
+              </span>
             </label>
-            <label class="checkbox-row">
-              <input id="setting-pull" type="checkbox" />
-              <span>Black-Hole Gravity Pull (G)</span>
+
+            <label class="switch-row">
+              <span>
+                Black-Hole Gravity Pull
+                <kbd>G</kbd>
+              </span>
+              <span class="switch">
+                <input id="setting-pull" type="checkbox" />
+                <span class="switch-track"></span>
+              </span>
             </label>
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
