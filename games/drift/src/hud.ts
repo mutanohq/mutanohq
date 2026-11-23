@@ -1,7 +1,7 @@
 import { type PerspectiveCamera, Vector3 } from "three";
 
 import type { FlightGear } from "./flight/regimes.ts";
-import { hoverFeel } from "./flight/tides.ts";
+import { hoverFeel, PULL_CUTOFF_RADII } from "./flight/tides.ts";
 import type { WarpPhase } from "./flight/warp.ts";
 import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
 import type { CameraMode } from "./render/ship.ts";
@@ -158,7 +158,7 @@ export class Hud {
       const feel = hoverFeel(hole.radius, radii * hole.radius);
       const verdict = feel.stretch / STANDARD_GRAVITY > LETHAL_STRETCH ? ", enough to tear you apart" : "";
       this.#gravity.textContent =
-        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull ? " · pulling you in" : ""}\n` +
+        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull && radii < PULL_CUTOFF_RADII ? " · pulling you in" : ""}\n` +
         `Hovering here takes ${formatAcceleration(feel.gravity)} · ` +
         `the tide stretches you ${formatAcceleration(feel.stretch)} head to foot${verdict}\n` +
         `Your clock runs at ${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}% of a distant one`;

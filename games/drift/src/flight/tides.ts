@@ -7,8 +7,17 @@ const BODY_LENGTH = 2;
 // under what the governor lets the ship fly away with, so the pilot can always leave.
 const PULL_RATE = 0.15;
 // Within this many horizon radii the pull is at full strength; farther out it fades with the square of the
-// distance, the way gravity does.
+// distance, the way gravity does, then tapers to zero cleanly past the cutoff so distant supermassive holes
+// never drag ships across interstellar space.
 const PULL_REACH = 20;
+export const PULL_FADE_START_RADII = 250;
+export const PULL_CUTOFF_RADII = 500;
+export const MAX_PULL_SPEED = 4e7;
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 export interface Feel {
   // The thrust needed to hover in place, in metres per second squared.
@@ -34,11 +43,13 @@ export function hoverFeel(radius: number, distance: number): Feel {
 export function pullOf(offset: Vec3, radius: number, safeRadius: number): Vec3 {
   const distance = Math.hypot(offset[0], offset[1], offset[2]);
   const clearance = distance - safeRadius;
-  if (clearance <= 0) {
+  const radii = distance / radius;
+  if (clearance <= 0 || radii >= PULL_CUTOFF_RADII) {
     return [0, 0, 0];
   }
   const reach = Math.min(1, (PULL_REACH * radius) / distance);
-  const speed = PULL_RATE * clearance * reach * reach;
+  const fade = radii <= PULL_FADE_START_RADII ? 1 : smoothstep(PULL_CUTOFF_RADII, PULL_FADE_START_RADII, radii);
+  const speed = Math.min(PULL_RATE * clearance * reach * reach * fade, MAX_PULL_SPEED);
   return [(offset[0] / distance) * speed, (offset[1] / distance) * speed, (offset[2] / distance) * speed];
 }
 

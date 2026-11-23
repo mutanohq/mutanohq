@@ -27,7 +27,7 @@ import {
   obstaclesAround,
   targetAtAim,
 } from "./flight/surroundings.ts";
-import { blackHoleDread, pullOf } from "./flight/tides.ts";
+import { blackHoleDread, PULL_CUTOFF_RADII, pullOf } from "./flight/tides.ts";
 import { MIN_WARP_DISTANCE, WarpDrive } from "./flight/warp.ts";
 import { Hud, type Mode } from "./hud.ts";
 import { Input } from "./input.ts";
@@ -75,6 +75,22 @@ function normalized(vector: Vec3): Vec3 {
   return length === 0 ? [0, 0, -1] : [vector[0] / length, vector[1] / length, vector[2] / length];
 }
 
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+// Orthonormal offset off `toStar` so a planet is framed across its lit crescent and terminator shadow.
+function terminatorDirection(toStar: Vec3): Vec3 {
+  const refUp: Vec3 = Math.abs(toStar[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const side = normalized(cross(toStar, refUp));
+  const up = normalized(cross(side, toStar));
+  return normalized([
+    0.45 * toStar[0] + 0.85 * side[0] + 0.25 * up[0],
+    0.45 * toStar[1] + 0.85 * side[1] + 0.25 * up[1],
+    0.45 * toStar[2] + 0.85 * side[2] + 0.25 * up[2],
+  ]);
+}
+
 // Starts in mid-orbit above a featured world of a nearby star that also holds a volumetric nebula,
 // looking across its lit limb with zero backward push.
 function startingPoint(universe: Universe, time: number): { ship: Ship; facing: Vec3 } {
@@ -95,7 +111,7 @@ function startingPoint(universe: Universe, time: number): { ship: Ship; facing: 
   if (featured) {
     const orbit = planetOffset(featured, time);
     const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
-    const direction = normalized([toStar[0] + 0.65, toStar[1] + 0.32, toStar[2] + 0.45]);
+    const direction = terminatorDirection(toStar);
     const distance = (featured.ring ? 1.65 * featured.ring.outer : 2.1) * featured.radius;
     const centre = translate(positionAt(home.ly), orbit);
     const position = translate(centre, [direction[0] * distance, direction[1] * distance, direction[2] * distance]);
@@ -463,7 +479,7 @@ function main(): void {
       const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
       limit = moveShip(ship, intent, obstacles, dt);
       ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
-      if (pull && nearestHole) {
+      if (pull && nearestHole && nearestHole.radii < PULL_CUTOFF_RADII) {
         const hole = nearestHole.body;
         const offset = offsetTo(ship.position, hole.ly);
         const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);

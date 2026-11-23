@@ -9,10 +9,10 @@ const STAR_SAFE = 1.6;
 const BLACK_HOLE_SAFE = 2.6;
 // A solid world lets the ship skim low orbit a few dozen kilometres above its peaks so the horizon fills
 // the screen; a giant keeps clear just over its cloud tops.
-const GROUND_CLEARANCE = 0.004;
+const GROUND_CLEARANCE = 0.002;
 const GIANT_SAFE = 1.02;
 // Final approach cushion close to the safe radius.
-const PLANET_CUSHION = 0.008;
+const PLANET_CUSHION = 0.004;
 // How far out each kind applies its final approach limit, in its radii.
 const STAR_INFLUENCE = 40;
 const PLANET_INFLUENCE = 12;

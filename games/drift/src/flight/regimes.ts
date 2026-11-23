@@ -14,8 +14,8 @@ export interface DriveOptions {
 
 const NORMAL_MIN_CAP = 1_500;
 const NORMAL_MAX_CAP = 8e7;
-const NORMAL_CLEARANCE_FACTOR = 0.24;
-const BOOST_MULTIPLIER = 3.2;
+const NORMAL_CLEARANCE_FACTOR = 0.32;
+const BOOST_MULTIPLIER = 2.6;
 
 const PULSE_MIN_CAP = 2e5;
 const PULSE_MAX_CAP = 1.8e9;

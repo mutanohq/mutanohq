@@ -28,6 +28,10 @@ function normalized(vector: Vec3): Vec3 {
   return [vector[0] / length, vector[1] / length, vector[2] / length];
 }
 
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
 function at(centre: Position, direction: Vec3, distance: number): Placement {
   const unit = normalized(direction);
   const position = translate(centre, [unit[0] * distance, unit[1] * distance, unit[2] * distance]);
@@ -114,7 +118,14 @@ export function devPlacement(universe: Universe, from: Position, time: number, q
     const centre = translate(positionAt(planet.star.ly), planetOffset(planet, time));
     const orbit = planetOffset(planet, time);
     const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
-    const direction: Vec3 = [toStar[0] + 0.6, toStar[1] + 0.3, toStar[2] + 0.2];
+    const refUp: Vec3 = Math.abs(toStar[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const side = normalized(cross(toStar, refUp));
+    const up = normalized(cross(side, toStar));
+    const direction = normalized([
+      0.45 * toStar[0] + 0.85 * side[0] + 0.25 * up[0],
+      0.45 * toStar[1] + 0.85 * side[1] + 0.25 * up[1],
+      0.45 * toStar[2] + 0.85 * side[2] + 0.25 * up[2],
+    ]);
     return at(centre, direction, positiveNumber(second, 1.45) * planet.radius);
   }
 

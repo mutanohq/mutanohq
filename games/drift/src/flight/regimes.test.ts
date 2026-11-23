@@ -9,9 +9,9 @@ describe("regimes", () => {
     const boosted = driveSpeed({ throttle: 1, gear: "normal", boost: true, nearestClearance: 20_000_000 });
     const openSpace = driveSpeed({ throttle: 1, gear: "normal", boost: false, nearestClearance: Infinity });
 
-    expect(lowOrbit).toBeCloseTo(7_200, 0);
-    expect(midApproach).toBeCloseTo(4_800_000, 0);
-    expect(boosted).toBeCloseTo(midApproach * 3.2, 0);
+    expect(lowOrbit).toBeCloseTo(9_600, 0);
+    expect(midApproach).toBeCloseTo(6_400_000, 0);
+    expect(boosted).toBeCloseTo(midApproach * 2.6, 0);
     expect(openSpace).toBe(8e7);
   });
 

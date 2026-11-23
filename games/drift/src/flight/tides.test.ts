@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS, STANDARD_GRAVITY } from "../universe/units.ts";
-import { blackHoleDread, hoverFeel, pullOf } from "./tides.ts";
+import { LIGHT_YEAR, SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS, STANDARD_GRAVITY } from "../universe/units.ts";
+import { blackHoleDread, hoverFeel, MAX_PULL_SPEED, PULL_CUTOFF_RADII, pullOf } from "./tides.ts";
 
 const SUN_HORIZON = SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS;
 
@@ -44,10 +44,26 @@ describe("pullOf", () => {
   });
 
   it("is stronger closer in, but never moves the ship more than a fraction of its clearance per second", () => {
+    const mid = pullOf([0, 0, 150 * radius], radius, safe)[2];
     const far = pullOf([0, 0, 1000 * radius], radius, safe)[2];
     const near = pullOf([0, 0, 20 * radius], radius, safe)[2];
+    expect(mid).toBeGreaterThan(0);
+    expect(far).toBe(0);
+    expect(near / (20 * radius - safe)).toBeGreaterThan(mid / (150 * radius - safe));
     expect(near / (20 * radius - safe)).toBeGreaterThan(far / (1000 * radius - safe));
     expect(near).toBeLessThan(0.25 * (20 * radius - safe));
+  });
+
+  it("cuts off past PULL_CUTOFF_RADII so distant supermassive holes never drag ships across light-years", () => {
+    const smbhRadius = 2.7e13;
+    expect(pullOf([70_000 * LIGHT_YEAR, 0, 0], smbhRadius, 2.6 * smbhRadius)).toEqual([0, 0, 0]);
+    expect(pullOf([PULL_CUTOFF_RADII * radius, 0, 0], radius, safe)).toEqual([0, 0, 0]);
+  });
+
+  it("caps pull speed at MAX_PULL_SPEED so supermassive black holes stay escapable", () => {
+    const smbhRadius = 2.7e13;
+    const pull = pullOf([20 * smbhRadius, 0, 0], smbhRadius, 2.6 * smbhRadius);
+    expect(Math.hypot(...pull)).toBeCloseTo(MAX_PULL_SPEED, 3);
   });
 
   it("stops at the safe radius and is nothing inside it", () => {
