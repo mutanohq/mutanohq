@@ -20,4 +20,14 @@ describe("BLACK_HOLE_POPULATIONS", () => {
     );
     expect(Math.min(...distances)).toBeLessThan(120);
   });
+
+  it("keeps accretion disk normals nearly galactic-horizontal with a gentle tilt", () => {
+    const universe = new Universe(42);
+    universe.update(positionAt([0.5, 0.5, 0.5]));
+    const withDisks = universe.blackHoles.filter((hole) => hole.disk !== null);
+    expect(withDisks.length).toBeGreaterThan(0);
+    for (const hole of withDisks) {
+      expect(hole.disk!.normal[1]).toBeGreaterThan(0.9);
+    }
+  });
 });

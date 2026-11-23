@@ -1,13 +1,15 @@
 import type { Body } from "../universe/describe.ts";
-import { offsetTo, type Position, translate, type Vec3 } from "../universe/position.ts";
+import { type Position, translate, type Vec3 } from "../universe/position.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 import { offsetOf, viewingDistance } from "./reach.ts";
 
 export type WarpPhase = "idle" | "charge" | "transit" | "exit";
 
 export const CHARGE_SECONDS = 2.1;
-export const TRANSIT_SECONDS = 1.65;
-export const EXIT_SECONDS = 1.7;
+export const TRANSIT_SECONDS = 2.0;
+export const EXIT_SECONDS = 3.2;
+export const BLACK_HOLE_EXIT_SECONDS = 4.2;
+const CANCEL_EXIT_SECONDS = 0.8;
 export const MIN_WARP_DISTANCE = 0.02 * LIGHT_YEAR;
 
 export interface WarpStep {
@@ -15,6 +17,7 @@ export interface WarpStep {
   readonly active: boolean;
   readonly position: Position | null;
   readonly look: Vec3 | null;
+  readonly up: Vec3 | null;
   readonly progress: number;
   // Visual/FOV stretch factor in [0, 1].
   readonly stretch: number;
@@ -30,6 +33,7 @@ const IDLE_STEP: WarpStep = {
   active: false,
   position: null,
   look: null,
+  up: null,
   progress: 0,
   stretch: 0,
   speed: 0,
@@ -37,6 +41,22 @@ const IDLE_STEP: WarpStep = {
   justExitedTransit: false,
   finished: false,
 };
+
+function offsetBetween(from: Position, to: Position): Vec3 {
+  return [
+    (to.cell[0] - from.cell[0]) * LIGHT_YEAR + (to.local[0] - from.local[0]),
+    (to.cell[1] - from.cell[1]) * LIGHT_YEAR + (to.local[1] - from.local[1]),
+    (to.cell[2] - from.cell[2]) * LIGHT_YEAR + (to.local[2] - from.local[2]),
+  ];
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
 
 function normalized(vector: Vec3): Vec3 {
   const length = Math.hypot(vector[0], vector[1], vector[2]);
@@ -52,17 +72,44 @@ function smoothstep(x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function deltaBetween(from: Position, to: Position): Vec3 {
-  return offsetTo(from, [
-    to.cell[0] + to.local[0] / LIGHT_YEAR,
-    to.cell[1] + to.local[1] / LIGHT_YEAR,
-    to.cell[2] + to.local[2] / LIGHT_YEAR,
+// Rodrigues' rotation of unit vector `v` around unit `axis` by `angle` radians.
+function rotateAroundAxis(v: Vec3, axis: Vec3, angle: number): Vec3 {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const k = cross(axis, v);
+  const d = dot(axis, v);
+  return normalized([
+    v[0] * c + k[0] * s + axis[0] * d * (1 - c),
+    v[1] * c + k[1] * s + axis[1] * d * (1 - c),
+    v[2] * c + k[2] * s + axis[2] * d * (1 - c),
   ]);
+}
+
+function slerpDirection(from: Vec3, to: Vec3, t: number): Vec3 {
+  const s = clamp01(t);
+  const cosTheta = Math.min(1, Math.max(-1, dot(from, to)));
+  if (cosTheta > 0.99995) {
+    return normalized([
+      from[0] + (to[0] - from[0]) * s,
+      from[1] + (to[1] - from[1]) * s,
+      from[2] + (to[2] - from[2]) * s,
+    ]);
+  }
+  if (cosTheta < -0.9999) {
+    const ref: Vec3 = Math.abs(from[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const ortho = normalized(cross(from, ref));
+    return rotateAroundAxis(from, ortho, Math.PI * s);
+  }
+  const theta = Math.acos(cosTheta);
+  const sinTheta = Math.sin(theta);
+  const a = Math.sin((1 - s) * theta) / sinTheta;
+  const b = Math.sin(s * theta) / sinTheta;
+  return normalized([from[0] * a + to[0] * b, from[1] * a + to[1] * b, from[2] * a + to[2] * b]);
 }
 
 function standoffFor(target: Body): number {
   if (target.kind === "black-hole") {
-    return 25 * target.radius;
+    return 10 * target.radius;
   }
   if (target.kind === "nebula") {
     return 1.2 * target.radius;
@@ -73,51 +120,109 @@ function standoffFor(target: Body): number {
   return viewingDistance(target);
 }
 
-function exitStandoffFor(target: Body, finalStandoff: number, totalDistance: number): number {
-  const cap = totalDistance * 0.92;
+function visualScaleFor(target: Body): number {
   switch (target.kind) {
     case "star":
-      return Math.min(cap, finalStandoff * 6);
+      return target.radius;
     case "planet":
-      return Math.min(cap, finalStandoff * 9);
+      return (target.ring ? target.ring.outer : 1) * target.radius;
     case "black-hole":
-      return Math.min(cap, 85 * target.radius);
+      return (target.disk?.outer ?? 6) * target.radius;
     case "nebula":
-      return Math.min(cap, finalStandoff * 3);
+      return target.radius;
   }
 }
 
-// Computes the arrival point in the outskirts of `target` along the incoming line of flight from `start`.
+// Handoff radius where transit yields cleanly to long-glide deceleration while the target is already visible.
+function dropDistanceFor(target: Body, finalStandoff: number, totalDistance: number): number {
+  const scale = visualScaleFor(target);
+  let raw: number;
+  switch (target.kind) {
+    case "star":
+      raw = Math.max(finalStandoff * 14, 180 * scale);
+      break;
+    case "planet":
+      raw = Math.max(finalStandoff * 16, 160 * scale);
+      break;
+    case "black-hole":
+      raw = Math.max(finalStandoff * 14, 240 * target.radius);
+      break;
+    case "nebula":
+      raw = Math.max(finalStandoff * 6, 12 * scale);
+      break;
+  }
+  return Math.min(totalDistance * 0.85, Math.max(finalStandoff * 1.5, raw));
+}
+
+function arrivalFrame(target: Body, startAxis: Vec3): { readonly finalAxis: Vec3; readonly arrivalUp: Vec3 | null } {
+  if (target.kind === "black-hole" && target.disk) {
+    const normal = normalized(target.disk.normal);
+    const along = dot(startAxis, normal);
+    let proj: Vec3 = [
+      startAxis[0] - normal[0] * along,
+      startAxis[1] - normal[1] * along,
+      startAxis[2] - normal[2] * along,
+    ];
+    if (Math.hypot(...proj) < 1e-4) {
+      const ref: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      proj = cross(normal, ref);
+    }
+    const horiz = normalized(proj);
+    const finalAxis = normalized([
+      horiz[0] + normal[0] * 0.038,
+      horiz[1] + normal[1] * 0.038,
+      horiz[2] + normal[2] * 0.038,
+    ]);
+    const look: Vec3 = [-finalAxis[0], -finalAxis[1], -finalAxis[2]];
+    const side = normalized(cross(look, normal));
+    const camUp = normalized(cross(side, look));
+    return {
+      finalAxis,
+      arrivalUp: rotateAroundAxis(camUp, look, 0.045),
+    };
+  }
+  return { finalAxis: startAxis, arrivalUp: null };
+}
+
+// Computes the arrival point in the outskirts of `target` along the resolved approach axis.
 export function warpDestination(start: Position, target: Body, time: number): Position | null {
   const offset = offsetOf(target, start, time);
   const distance = Math.hypot(offset[0], offset[1], offset[2]);
   if (distance < MIN_WARP_DISTANCE) {
     return null;
   }
-  const direction = normalized(offset);
-  const travel = distance - standoffFor(target);
-  if (travel <= 0) {
+  const finalStandoff = standoffFor(target);
+  if (distance <= finalStandoff) {
     return null;
   }
-  return translate(start, [direction[0] * travel, direction[1] * travel, direction[2] * travel]);
+  const startAxis = normalized([-offset[0], -offset[1], -offset[2]]);
+  const { finalAxis } = arrivalFrame(target, startAxis);
+  const targetCenter = translate(start, offset);
+  return translate(targetCenter, [
+    finalAxis[0] * finalStandoff,
+    finalAxis[1] * finalStandoff,
+    finalAxis[2] * finalStandoff,
+  ]);
 }
 
 interface ActiveWarp {
   phase: Exclude<WarpPhase, "idle">;
   elapsed: number;
-  start: Position;
-  transitStart: Position;
-  exitStart: Position;
-  exitEntry: Position;
-  destination: Position;
+  cancelled: boolean;
+  targetCenter: Position;
+  startAxis: Vec3;
+  finalAxis: Vec3;
+  arrivalUp: Vec3 | null;
+  logStart: number;
+  logDrop: number;
+  logFinal: number;
+  finalStandoff: number;
+  exitDuration: number;
   lastPosition: Position;
-  deltaTransit: Vec3;
-  deltaExit: Vec3;
-  direction: Vec3;
   readonly target: Body;
 }
 
-// State machine governing interstellar star-to-star warp jumps across floating-origin coordinates.
+// State machine governing interstellar warp jumps with continuous log-space arrival glides.
 export class WarpDrive {
   #state: ActiveWarp | null = null;
 
@@ -134,34 +239,31 @@ export class WarpDrive {
   }
 
   start(start: Position, target: Body, time: number): boolean {
-    const destination = warpDestination(start, target, time);
-    if (!destination) {
-      return false;
-    }
     const offset = offsetOf(target, start, time);
     const totalDistance = Math.hypot(offset[0], offset[1], offset[2]);
     const finalStandoff = standoffFor(target);
-    const exitStandoff = Math.max(finalStandoff, exitStandoffFor(target, finalStandoff, totalDistance));
-    const exitTravel = Math.max(0, totalDistance - exitStandoff);
-    const direction = normalized(deltaBetween(start, destination));
-    const exitEntry = translate(start, [
-      direction[0] * exitTravel,
-      direction[1] * exitTravel,
-      direction[2] * exitTravel,
-    ]);
+    if (totalDistance < MIN_WARP_DISTANCE || totalDistance <= finalStandoff) {
+      return false;
+    }
+    const targetCenter = translate(start, offset);
+    const startAxis = normalized([-offset[0], -offset[1], -offset[2]]);
+    const { finalAxis, arrivalUp } = arrivalFrame(target, startAxis);
+    const dropDistance = dropDistanceFor(target, finalStandoff, totalDistance);
 
     this.#state = {
       phase: "charge",
       elapsed: 0,
-      start,
-      transitStart: start,
-      exitStart: exitEntry,
-      exitEntry,
-      destination,
+      cancelled: false,
+      targetCenter,
+      startAxis,
+      finalAxis,
+      arrivalUp,
+      logStart: Math.log(totalDistance),
+      logDrop: Math.log(dropDistance),
+      logFinal: Math.log(finalStandoff),
+      finalStandoff,
+      exitDuration: target.kind === "black-hole" ? BLACK_HOLE_EXIT_SECONDS : EXIT_SECONDS,
       lastPosition: start,
-      deltaTransit: deltaBetween(start, exitEntry),
-      deltaExit: deltaBetween(exitEntry, destination),
-      direction,
       target,
     };
     return true;
@@ -177,9 +279,7 @@ export class WarpDrive {
     } else if (s.phase === "transit") {
       s.phase = "exit";
       s.elapsed = 0;
-      s.exitStart = s.lastPosition;
-      s.destination = s.lastPosition;
-      s.deltaExit = [0, 0, 0];
+      s.cancelled = true;
     }
   }
 
@@ -192,18 +292,25 @@ export class WarpDrive {
     s.elapsed += dt * rate;
     s.lastPosition = currentPosition;
 
+    const initialLook: Vec3 = [-s.startAxis[0], -s.startAxis[1], -s.startAxis[2]];
+    const finalLook: Vec3 = [-s.finalAxis[0], -s.finalAxis[1], -s.finalAxis[2]];
+
     if (s.phase === "charge") {
       if (s.elapsed >= CHARGE_SECONDS) {
+        const offset = offsetBetween(currentPosition, s.targetCenter);
+        const currentDist = Math.hypot(offset[0], offset[1], offset[2]);
+        if (currentDist > s.finalStandoff) {
+          s.logStart = Math.log(currentDist);
+          s.startAxis = normalized([-offset[0], -offset[1], -offset[2]]);
+        }
         s.phase = "transit";
         s.elapsed = 0;
-        s.transitStart = currentPosition;
-        s.deltaTransit = deltaBetween(s.transitStart, s.exitEntry);
-        s.direction = normalized(s.deltaTransit);
         return {
           phase: "transit",
           active: true,
-          position: s.transitStart,
-          look: s.direction,
+          position: currentPosition,
+          look: initialLook,
+          up: null,
           progress: 0,
           stretch: 1.0,
           speed: 0,
@@ -217,7 +324,8 @@ export class WarpDrive {
         phase: "charge",
         active: true,
         position: null,
-        look: s.direction,
+        look: initialLook,
+        up: null,
         progress,
         stretch: 0.06 * progress * progress,
         speed: 0,
@@ -230,66 +338,108 @@ export class WarpDrive {
     if (s.phase === "transit") {
       const progress = clamp01(s.elapsed / TRANSIT_SECONDS);
       const inv = 1 - progress;
-      const eased = 1 - inv ** 2.4;
-      const position = translate(s.transitStart, [
-        s.deltaTransit[0] * eased,
-        s.deltaTransit[1] * eased,
-        s.deltaTransit[2] * eased,
-      ]);
+      const eased = 1 - inv ** 1.85;
+      const d = Math.exp(s.logStart + (s.logDrop - s.logStart) * eased);
+      const axis = slerpDirection(s.startAxis, s.finalAxis, smoothstep(progress / 0.65));
+      const look: Vec3 = [-axis[0], -axis[1], -axis[2]];
+      const up = progress > 0.25 ? s.arrivalUp : null;
+      const position = translate(s.targetCenter, [axis[0] * d, axis[1] * d, axis[2] * d]);
       s.lastPosition = position;
+
       if (progress >= 1) {
         s.phase = "exit";
         s.elapsed = 0;
-        s.exitStart = s.exitEntry;
-        s.deltaExit = deltaBetween(s.exitStart, s.destination);
-        const totalExit = Math.hypot(...s.deltaExit);
+        const dLogDt = ((s.logDrop - s.logFinal) * 2.5) / s.exitDuration;
         return {
           phase: "exit",
           active: true,
-          position: s.exitEntry,
-          look: s.direction,
+          position,
+          look: finalLook,
+          up: s.arrivalUp,
           progress: 0,
-          stretch: 0.62,
-          speed: ((3 * totalExit) / EXIT_SECONDS) * rate,
+          stretch: 0.58,
+          speed: d * dLogDt * rate,
           justLaunched: false,
           justExitedTransit: true,
           finished: false,
         };
       }
-      const totalTransit = Math.hypot(...s.deltaTransit);
-      const deriv = 2.4 * inv ** 1.4;
-      const speed = ((totalTransit * deriv) / TRANSIT_SECONDS) * rate;
+
+      const dLogDt = ((s.logStart - s.logDrop) * 1.85 * inv ** 0.85) / TRANSIT_SECONDS;
       return {
         phase: "transit",
         active: true,
         position,
-        look: s.direction,
+        look,
+        up,
         progress,
-        stretch: 0.62 + 0.38 * inv ** 0.7,
-        speed,
+        stretch: 0.58 + 0.42 * inv ** 0.75,
+        speed: d * dLogDt * rate,
         justLaunched: false,
         justExitedTransit: false,
         finished: false,
       };
     }
 
-    const progress = clamp01(s.elapsed / EXIT_SECONDS);
+    if (s.cancelled) {
+      const progress = clamp01(s.elapsed / CANCEL_EXIT_SECONDS);
+      const stretch = 0.58 * (1 - smoothstep(progress));
+      if (progress >= 1) {
+        const stoppedAt = s.lastPosition;
+        this.#state = null;
+        return {
+          phase: "idle",
+          active: false,
+          position: stoppedAt,
+          look: finalLook,
+          up: null,
+          progress: 1,
+          stretch: 0,
+          speed: 0,
+          justLaunched: false,
+          justExitedTransit: false,
+          finished: true,
+        };
+      }
+      return {
+        phase: "exit",
+        active: true,
+        position: s.lastPosition,
+        look: finalLook,
+        up: null,
+        progress,
+        stretch,
+        speed: 0,
+        justLaunched: false,
+        justExitedTransit: false,
+        finished: false,
+      };
+    }
+
+    const progress = clamp01(s.elapsed / s.exitDuration);
     const inv = 1 - progress;
-    const eased = 1 - inv * inv * inv;
-    const position = translate(s.exitStart, [s.deltaExit[0] * eased, s.deltaExit[1] * eased, s.deltaExit[2] * eased]);
+    const eased = 1 - inv ** 2.5;
+    const d = Math.exp(s.logDrop + (s.logFinal - s.logDrop) * eased);
+    const position = translate(s.targetCenter, [s.finalAxis[0] * d, s.finalAxis[1] * d, s.finalAxis[2] * d]);
     s.lastPosition = position;
-    const stretch = 0.62 * (1 - smoothstep(progress));
-    const totalExit = Math.hypot(...s.deltaExit);
-    const speed = ((3 * totalExit * inv * inv) / EXIT_SECONDS) * rate;
+    const stretch = 0.58 * (1 - smoothstep(progress / 0.42));
+    const dLogDt = ((s.logDrop - s.logFinal) * 2.5 * inv ** 1.5) / s.exitDuration;
+    const speed = d * dLogDt * rate;
+
     if (progress >= 1) {
-      const direction = s.direction;
-      const finalPos = s.destination;
+      const finalPos = translate(s.targetCenter, [
+        s.finalAxis[0] * s.finalStandoff,
+        s.finalAxis[1] * s.finalStandoff,
+        s.finalAxis[2] * s.finalStandoff,
+      ]);
+      const up = s.arrivalUp;
       this.#state = null;
       return {
         phase: "idle",
         active: false,
         position: finalPos,
-        look: direction,
+        look: finalLook,
+        up,
         progress: 1,
         stretch: 0,
         speed: 0,
@@ -298,11 +448,13 @@ export class WarpDrive {
         finished: true,
       };
     }
+
     return {
       phase: "exit",
       active: true,
       position,
-      look: s.direction,
+      look: finalLook,
+      up: s.arrivalUp,
       progress,
       stretch,
       speed,

@@ -21,6 +21,7 @@ const PLANET_SEARCH = 400;
 export interface Placement {
   readonly ship: Ship;
   readonly facing: Vec3;
+  readonly up?: Vec3;
 }
 
 function normalized(vector: Vec3): Vec3 {
@@ -32,10 +33,22 @@ function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
-function at(centre: Position, direction: Vec3, distance: number): Placement {
+function rotateAroundAxis(v: Vec3, axis: Vec3, angle: number): Vec3 {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const k = cross(axis, v);
+  const d = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+  return normalized([
+    v[0] * c + k[0] * s + axis[0] * d * (1 - c),
+    v[1] * c + k[1] * s + axis[1] * d * (1 - c),
+    v[2] * c + k[2] * s + axis[2] * d * (1 - c),
+  ]);
+}
+
+function at(centre: Position, direction: Vec3, distance: number, up?: Vec3): Placement {
   const unit = normalized(direction);
   const position = translate(centre, [unit[0] * distance, unit[1] * distance, unit[2] * distance]);
-  return { ship: { position, velocity: [0, 0, 0] }, facing: [-unit[0], -unit[1], -unit[2]] };
+  return { ship: { position, velocity: [0, 0, 0] }, facing: [-unit[0], -unit[1], -unit[2]], up };
 }
 
 function positiveNumber(text: string | undefined, fallback: number): number {
@@ -76,12 +89,21 @@ export function devPlacement(
     if (!hole) {
       throw new Error(`place: no ${kind === "hole" ? "black hole with a disk" : "bare black hole"} in reach`);
     }
-    const tilt = positiveNumber(second, 0.15);
-    const normal: Vec3 = hole.disk?.normal ?? [0, 1, 0];
-    // A direction in the disk plane, then lifted toward the normal by `tilt`.
-    const side = normalized(Math.abs(normal[1]) < 0.9 ? [normal[2], 0, -normal[0]] : [1, 0, 0]);
+    const tilt = positiveNumber(second, 0.038);
+    const normal = normalized(hole.disk?.normal ?? [0, 1, 0]);
+    // A direction strictly orthogonal in the disk plane, then lifted toward the normal by `tilt`.
+    const ref: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const side = normalized(cross(normal, ref));
     const direction: Vec3 = [side[0] + normal[0] * tilt, side[1] + normal[1] * tilt, side[2] + normal[2] * tilt];
-    return at(positionAt(hole.ly), direction, positiveNumber(first, 12) * hole.radius);
+    const look = normalized([-direction[0], -direction[1], -direction[2]]);
+    const camSide = normalized(cross(look, normal));
+    const camUp = normalized(cross(camSide, look));
+    return at(
+      positionAt(hole.ly),
+      direction,
+      positiveNumber(first, 10) * hole.radius,
+      rotateAroundAxis(camUp, look, 0.045),
+    );
   }
 
   if (kind === "star") {

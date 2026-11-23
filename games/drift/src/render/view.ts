@@ -60,6 +60,7 @@ export interface DrawOptions {
   readonly warpStretch?: number;
   readonly warpDirection?: Vec3 | null;
   readonly warpSpeed?: number;
+  readonly blackHoleReveal?: { readonly fog: number; readonly clear: number };
 }
 
 export interface ViewFrame {
@@ -254,6 +255,7 @@ export class SpaceView {
     this.#dust.update(travelVelocity, options.pulse ?? false, nebulaState.density, nebulaState.color, options.dt);
 
     const dread = blackHoleDread(nearestRadii);
+    const ambientMist = 0.24 * smoothstep(220, 95, nearestRadii) * smoothstep(18, 32, nearestRadii);
     const drawnHole = this.lens.update({
       renderer: options.renderer,
       scene: this.scene,
@@ -262,6 +264,9 @@ export class SpaceView {
       pixelAngle,
       clock: options.clock,
       dread,
+      revealFog: options.blackHoleReveal?.fog ?? 0,
+      revealClear: options.blackHoleReveal?.clear ?? 0,
+      ambientMist,
     });
     return {
       hole: drawnHole,

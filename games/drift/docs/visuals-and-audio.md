@@ -44,9 +44,9 @@ Planetary close-ups must sustain scrutiny from thousands of kilometres down to o
 
 Black holes are Drift's defining emotional set piece and must feel violently luminous and deeply unsettling:
 
-- **Absolute horizon void:** Inside the shadow boundary, zero light escapes; the surrounding photon sphere forms a razor-thin, intensely bright ring contrasting against pure black.
-- **Relativistic Doppler accretion disk:** Turbulent gas spirals rapidly with sharp azimuthal shear and strong Doppler beaming — blinding blue-white on the side rushing toward the camera and dim ember-red on the receding side.
-- **Wide lensing and perceptual dread:** Curved-space ray integration bends distant stars, nebulae, and the galactic band around the shadow; as proximity grows, subtle gravitational lensing distortion, hull vibration, and edge-of-vision tension intensify without obscuring the image into mud.
+- **Absolute horizon void:** Inside the shadow boundary, zero light escapes into obsidian darkness; the surrounding photon sphere forms a needle-sharp golden hairline separated by a dark smoky gap from the inner plasma disk.
+- **Interstellar two-zone accretion disk:** Disks sit nearly galactic-horizontal with a subtle tilt so every encounter opens across a razor-sharp horizontal cut with sweeping upper and lower gravitationally lensed arches. An incandescent copper-amber-cream inner plasma core transitions outward into cool dark-to-silver stormy mist clouds, with mass-independent Keplerian orbital streaming keeping rings visibly alive.
+- **Dark interstellar cloud shroud & wide lensing:** Curved-space ray integration bends distant stars, nebulae, and the galactic band around the shadow; Hyperdrive and high-speed approaches unveil black holes from dark light-blocking dust clouds that break into silver-grey smoky wisps and amber rim scatter as the blazing arches emerge.
 
 ## Procedural Web Audio soundscape
 

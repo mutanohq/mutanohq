@@ -70,7 +70,7 @@ export function computeSoundMetrics(input: SoundInput): SoundMetrics {
     warpPitch = 0.85 + 0.15 * Math.sin(clamp01(input.warpProgress) * Math.PI);
     warpRoar = 1.0;
   } else if (input.warpPhase === "exit") {
-    const tail = 1 - clamp01(input.warpProgress);
+    const tail = clamp01(1 - clamp01(input.warpProgress) / 0.6);
     warpGain = 0.72 * tail;
     warpPitch = 0.7 * tail;
     warpRoar = 0.75 * tail;

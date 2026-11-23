@@ -432,7 +432,7 @@ export class ShipView {
       warpPullback = 24 + 54 * dashKick - 2 * p;
       warpFov = 52 - 18 * p;
     } else if (frame.warpPhase === "exit") {
-      const inv = 1 - smooth01(frame.warpProgress);
+      const inv = 1 - smooth01(frame.warpProgress / 0.55);
       warpPullback = 24 * inv;
       warpFov = 34 * inv;
     }

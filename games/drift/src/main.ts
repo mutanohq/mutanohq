@@ -274,14 +274,15 @@ function main(): void {
   if (!placed && currentWorld.shipOrientation) {
     camera.quaternion.set(...currentWorld.shipOrientation);
   } else {
-    camera.quaternion.copy(lookRotation(initialStart.facing, new Vector3(0, 1, 0)));
+    const startUp = placed?.up ? new Vector3(...placed.up) : new Vector3(0, 1, 0);
+    camera.quaternion.copy(lookRotation(initialStart.facing, startUp));
   }
 
   const scene = new Scene();
   const view = new SpaceView(scene, currentWorld.seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
   const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
-  const lensBloom = { strength: 0.45, radius: 0.14, threshold: 1.2 };
+  const lensBloom = { strength: 0.34, radius: 0.15, threshold: 1.4 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
@@ -328,6 +329,8 @@ function main(): void {
   let wasBoosting = false;
   let prevSpeed = 0;
   let warpShock = 0;
+  const REVEAL_SECONDS = 7.2;
+  let blackHoleReveal = { active: false, elapsed: 0 };
   let throttle = 0;
   let hudHidden = false;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
@@ -401,7 +404,11 @@ function main(): void {
     if (!target || warp.active) {
       return false;
     }
-    return warp.start(ship.position, target, time);
+    const started = warp.start(ship.position, target, time);
+    if (started) {
+      blackHoleReveal = { active: false, elapsed: 0 };
+    }
+    return started;
   };
 
   const plotBody = (body: Body, action: "plot" | "fly" | "jump"): void => {
@@ -453,6 +460,7 @@ function main(): void {
     universe = new Universe(currentWorld.seed);
     wanderRandom = createRandom(currentWorld.seed ^ 0x5eed);
     warp.cancel();
+    blackHoleReveal = { active: false, elapsed: 0 };
     scanner.reset();
     mode = "manual";
     manualGear = "normal";
@@ -796,12 +804,14 @@ function main(): void {
       }
     }
 
+    const warpTargetKind = warp.target?.kind ?? null;
     const warpStep = overlays.isBlocking
       ? {
           phase: warp.phase,
           active: false,
           position: null,
           look: null,
+          up: null,
           progress: 0,
           stretch: 0,
           speed: 0,
@@ -828,6 +838,33 @@ function main(): void {
       }
       if (warpStep.justExitedTransit) {
         soundscape.playWarpBoom();
+        if (warpTargetKind === "black-hole") {
+          blackHoleReveal = { active: true, elapsed: 0 };
+        }
+      }
+    }
+    let revealState: { readonly fog: number; readonly clear: number } | undefined;
+    if (!overlays.isBlocking) {
+      if (
+        warpStep.active &&
+        warpTargetKind === "black-hole" &&
+        warpStep.phase === "transit" &&
+        warpStep.progress > 0.58
+      ) {
+        const u = Math.min(1, Math.max(0, (warpStep.progress - 0.58) / 0.42));
+        revealState = { fog: u * u * (3 - 2 * u), clear: 0 };
+      } else if (blackHoleReveal.active) {
+        if (!warpStep.justExitedTransit) {
+          blackHoleReveal.elapsed += dt;
+        }
+        const u = Math.min(1, blackHoleReveal.elapsed / REVEAL_SECONDS);
+        const clear = u * u * (3 - 2 * u);
+        const fade = Math.min(1, Math.max(0, (u - 0.72) / 0.28));
+        const fog = 1 - fade * fade * (3 - 2 * fade);
+        revealState = { fog, clear };
+        if (blackHoleReveal.elapsed >= REVEAL_SECONDS) {
+          blackHoleReveal.active = false;
+        }
       }
     }
     warpShock = Math.max(0, warpShock - dt / 0.38);
@@ -862,7 +899,11 @@ function main(): void {
       if (warpStep.active || warpStep.finished) {
         arrived = false;
         if (warpStep.look && warpStep.active) {
-          upVector.set(0, 1, 0).applyQuaternion(orientation);
+          if (warpStep.up) {
+            upVector.set(warpStep.up[0], warpStep.up[1], warpStep.up[2]);
+          } else {
+            upVector.set(0, 1, 0).applyQuaternion(orientation);
+          }
           orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
         }
         if (warpStep.position) {
@@ -895,7 +936,12 @@ function main(): void {
         const obstacles = obstaclesAround(universe, ship.position, time, Math.max(speed, intent.speed) * dt);
         limit = moveShip(ship, intent, obstacles, dt);
         ship.position = translate(ship.position, carriage(universe, ship.position, time, time - lastTime));
-        if (settings.blackHolePull && nearestHole && nearestHole.radii < PULL_CUTOFF_RADII) {
+        if (
+          settings.blackHolePull &&
+          nearestHole &&
+          nearestHole.radii < PULL_CUTOFF_RADII &&
+          !(mode === "autopilot" && arrived)
+        ) {
           const hole = nearestHole.body;
           const offset = offsetTo(ship.position, hole.ly);
           const drift = pullOf(offset, hole.radius, obstacleOf(hole, offset).safeRadius);
@@ -974,6 +1020,7 @@ function main(): void {
       warpStretch: warpStep.stretch,
       warpDirection: warpStep.look ?? forward(),
       warpSpeed: warpStep.speed,
+      blackHoleReveal: revealState,
     });
     maxAngularRadius = frameView.maxAngularRadius;
     systemPlanets = frameView.systemPlanets;

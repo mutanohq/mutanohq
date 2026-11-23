@@ -17,8 +17,8 @@ const PLANET_CUSHION = 0.004;
 const STAR_INFLUENCE = 40;
 const PLANET_INFLUENCE = 12;
 const BLACK_HOLE_INFLUENCE = 1e5;
-// Where the autopilot stops at a black hole, in horizon radii: its shadow spans about 30 degrees, with the
-// disk wrapped around it.
+// Where the autopilot stops at a black hole, in horizon radii: right above the cool smoky outer cloud
+// sheet while the blazing upper and lower lensed arches sweep across the viewport.
 const BLACK_HOLE_VIEWING = 10;
 
 // The vector in metres from the ship to the body's centre at `time` seconds.

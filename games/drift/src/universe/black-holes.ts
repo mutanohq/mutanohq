@@ -1,12 +1,12 @@
 import type { AccretionDisk, BlackHole, Population } from "./bodies.ts";
 import type { Vec3 } from "./position.ts";
-import { between, createRandom, gaussian, hashInts, logBetween, type Random } from "./random.ts";
+import { between, createRandom, hashInts, logBetween, type Random } from "./random.ts";
 import { blackbodyColor } from "./spectral.ts";
 import { SCHWARZSCHILD_RADIUS_PER_SOLAR_MASS } from "./units.ts";
 
-// The innermost stable circular orbit, where a disk around a non-spinning hole ends, in Schwarzschild radii.
-const INNERMOST_STABLE_ORBIT = 3;
-const DISK_CHANCE = 0.6;
+// The innermost stable circular orbit, leaving a dark smoky gap outside the photon ring like Gargantua.
+const INNERMOST_STABLE_ORBIT = 4.0;
+const DISK_CHANCE = 0.9;
 
 interface Kind {
   readonly sectorSize: number;
@@ -16,12 +16,11 @@ interface Kind {
   diskLuminosity(random: Random, mass: number): number;
 }
 
-function unitVector(random: Random): Vec3 {
-  const x = gaussian(random);
-  const y = gaussian(random);
-  const z = gaussian(random);
-  const length = Math.hypot(x, y, z) || 1;
-  return [x / length, y / length, z / length];
+function diskNormal(random: Random): Vec3 {
+  const tilt = between(random, 0.06, 0.18);
+  const azimuth = random() * Math.PI * 2;
+  const sinT = Math.sin(tilt);
+  return [Math.cos(azimuth) * sinT, Math.cos(tilt), Math.sin(azimuth) * sinT];
 }
 
 function diskFor(random: Random, kind: Kind, mass: number): AccretionDisk | null {
@@ -30,10 +29,10 @@ function diskFor(random: Random, kind: Kind, mass: number): AccretionDisk | null
   }
   return {
     inner: INNERMOST_STABLE_ORBIT,
-    outer: between(random, 10, 22),
+    outer: between(random, 20, 28),
     luminosity: kind.diskLuminosity(random, mass),
-    temperature: between(random, 4500, 11_000),
-    normal: unitVector(random),
+    temperature: between(random, 3600, 5200),
+    normal: diskNormal(random),
   };
 }
 
