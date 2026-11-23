@@ -29,7 +29,8 @@ Interstellar space should look deep, crisp, and structured rather than cluttered
 
 - **Pinpoint HDR stars:** Unresolved stars render as sharp, sub-pixel-core HDR points with physically ordered brightness distribution; only the brightest nearby suns carry subtle optical glare and bloom, eliminating soft "light balls" floating past the camera.
 - **Galactic plane and dark dust:** The background sky renders a coherent galactic band threaded with **dark dust lanes that actively occlude background starlight**, giving the sky depth, orientation, and ominous dark voids.
-- **Sparse dramatic nebulae:** Volumetric-looking dust clouds and emission filaments appear sparingly across sectors as vast, distant structures that color nearby starlight and provide cosmic landmarks without washing out the blackness of space.
+- **Local space-dust motion field:** Subtle wrapping dust motes move past the ship inside a local volume around the camera, stretching softly with velocity and tinting inside nebulae so speed and scale are immediately legible without cluttering space.
+- **Raymarched 3D volumetric nebulae:** Reachable system-scale gas and dark-dust clouds march jittered 3D volumetric density in view space with analytical planet and star occlusion, so planets and black holes physically emerge out of fog as the ship flies through the cloud rather than looking like flat background billboards.
 
 ## Planetary surfaces, atmospheres, and rings
 

@@ -6,7 +6,9 @@ scope: Real-scale coordinate system, stack-agnostic universe data boundary, cele
 
 # Universe
 
-Drift simulates space at true astronomical proportions: stars separated by light-years, planetary orbits spanning astronomical units, and solid worlds and black-hole horizons measured in kilometres. This document defines how coordinates preserve precision across all scales and how celestial data stays decoupled from the simulation and renderer.
+Drift simulates space at **Playable Cosmic Scale**: stars, planets, and black holes preserve colossal physical radii (thousands to tens of thousands of kilometres against a 22-metre ship, maintaining accurate atmospheric scattering and overwhelming low-orbit horizon curvature), while **intra-system orbital distances are compressed to playable sightlines** (roughly two to thirty million kilometres). Neighboring worlds visibly loom across the sky, and system-scale volumetric nebulae sit directly within reach inside planetary systems.
+
+- **Reversed alternative — strict 1:1 AU intra-system spacing and 40-ly billboard nebulae:** Playtesting showed that literal astronomical-unit gaps (`150,000,000 km+`) shrink neighboring planets into invisible pixels, force players onto an unintuitive 12-order-of-magnitude speed slider, and make light-year-wide nebulae physically unreachable in manual flight. Compressing intra-system spacing while keeping true planetary radii restores multi-world vistas, intuitive transit times, and traversable nebulae.
 
 ## Floating-origin coordinate model
 
@@ -35,7 +37,7 @@ The universe populates five primary categories of celestial objects:
 - **Solid planets:** Rocky barren worlds, volcanically active worlds with glowing tectonic rifts, ocean worlds with shorelines and polar caps, and fractured ice worlds, each supporting optional atmospheres and multi-layered cloud decks.
 - **Gas and ice giants:** Banded atmospheric giants with jet streams, storm vortices, deep scattering atmospheres, and optional ring systems.
 - **Moons:** Satellites orbiting solid and giant planets, capable of casting and receiving eclipses and framing colossal parent planets behind them.
-- **Black holes and anomalies:** Stellar-mass and supermassive black holes (with or without relativistic accretion disks) plus rare cosmic anomalies such as rogue planets, pulsar-like beacons, or dense nebula knots that reward exploration.
+- **Black holes and anomalies:** Stellar-mass and supermassive black holes (with or without relativistic accretion disks) plus system-scale volumetric nebulae (spanning millions of kilometres inside star systems so pilots can fly directly into and through them, watching worlds emerge out of the fog) and rare cosmic anomalies.
 
 ## Universe modes
 
