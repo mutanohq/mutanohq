@@ -58,6 +58,8 @@ export class Soundscape {
   #stressFilter: BiquadFilterNode | null = null;
   #engineGain: GainNode | null = null;
   #engineFilter: BiquadFilterNode | null = null;
+  #sheenGain: GainNode | null = null;
+  #sheenFilter: BiquadFilterNode | null = null;
   #humGain: GainNode | null = null;
   #humOscA: OscillatorNode | null = null;
   #humOscB: OscillatorNode | null = null;
@@ -65,6 +67,8 @@ export class Soundscape {
   #rcsGain: GainNode | null = null;
   #warpGain: GainNode | null = null;
   #warpOsc: OscillatorNode | null = null;
+  #warpOscB: OscillatorNode | null = null;
+  #warpFilter: BiquadFilterNode | null = null;
 
   get isMuted(): boolean {
     return this.#muted;
@@ -112,7 +116,7 @@ export class Soundscape {
     }
   }
 
-  // Punchy ignition thump + air burst when engaging Boost.
+  // Cushioned deep-space plasma swell when engaging Boost.
   playBoostIgnition(): void {
     if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
       return;
@@ -121,31 +125,31 @@ export class Soundscape {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(95, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.28);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(58, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.42);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.2, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
     osc.connect(gain).connect(this.#master);
     osc.start(now);
-    osc.stop(now + 0.32);
+    osc.stop(now + 0.48);
 
     if (this.#pinkBuffer) {
       const burst = ctx.createBufferSource();
       burst.buffer = this.#pinkBuffer;
       const filter = ctx.createBiquadFilter();
       filter.type = "bandpass";
-      filter.frequency.setValueAtTime(520, now);
-      filter.frequency.exponentialRampToValueAtTime(220, now + 0.28);
-      filter.Q.value = 1.0;
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(240, now + 0.36);
+      filter.Q.value = 1.2;
       const nGain = ctx.createGain();
       nGain.gain.setValueAtTime(0.0001, now);
-      nGain.gain.linearRampToValueAtTime(0.16, now + 0.025);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      nGain.gain.linearRampToValueAtTime(0.08, now + 0.06);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
       burst.connect(filter).connect(nGain).connect(this.#master);
       burst.start(now);
-      burst.stop(now + 0.32);
+      burst.stop(now + 0.4);
     }
   }
 
@@ -170,6 +174,44 @@ export class Soundscape {
     osc.stop(now + dur + 0.03);
   }
 
+  // Massive deep spacetime boom and dash shockwave as Hyperdrive launches into transit.
+  playWarpLaunch(): void {
+    if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
+      return;
+    }
+    const ctx = this.#ctx;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const gain = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(130, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 1.05);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+    sub.connect(gain).connect(this.#master);
+    sub.start(now);
+    sub.stop(now + 1.15);
+
+    if (this.#pinkBuffer) {
+      const surge = ctx.createBufferSource();
+      surge.buffer = this.#pinkBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(280, now);
+      filter.frequency.exponentialRampToValueAtTime(1250, now + 0.25);
+      filter.frequency.exponentialRampToValueAtTime(190, now + 0.92);
+      filter.Q.value = 0.95;
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.0001, now);
+      sGain.gain.linearRampToValueAtTime(0.3, now + 0.03);
+      sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      surge.connect(filter).connect(sGain).connect(this.#master);
+      surge.start(now);
+      surge.stop(now + 0.98);
+    }
+  }
+
   // Heavy emergence sub-drop as the ship drops out of Hyperdrive transit in view of the target.
   playWarpBoom(): void {
     if (!this.#ctx || !this.#master || this.#ctx.state !== "running" || this.#muted) {
@@ -180,10 +222,10 @@ export class Soundscape {
     const sub = ctx.createOscillator();
     const gain = ctx.createGain();
     sub.type = "sine";
-    sub.frequency.setValueAtTime(82, now);
+    sub.frequency.setValueAtTime(84, now);
     sub.frequency.exponentialRampToValueAtTime(24, now + 1.35);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.32, now + 0.03);
+    gain.gain.linearRampToValueAtTime(0.36, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
     sub.connect(gain).connect(this.#master);
     sub.start(now);
@@ -198,7 +240,7 @@ export class Soundscape {
       lp.frequency.exponentialRampToValueAtTime(110, now + 1.2);
       const wGain = ctx.createGain();
       wGain.gain.setValueAtTime(0.0001, now);
-      wGain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+      wGain.gain.linearRampToValueAtTime(0.24, now + 0.04);
       wGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
       wash.connect(lp).connect(wGain).connect(this.#master);
       wash.start(now);
@@ -237,19 +279,24 @@ export class Soundscape {
     this.#stressGain?.gain.setTargetAtTime(m.hullStress * 0.22, t, smooth);
     this.#stressFilter?.frequency.setTargetAtTime(160 + m.hullStress * 620, t, smooth);
 
-    this.#engineGain?.gain.setTargetAtTime(m.engineRoar * 0.28, t, smooth);
-    this.#engineFilter?.frequency.setTargetAtTime(160 + m.enginePitch * 680, t, smooth);
+    this.#engineGain?.gain.setTargetAtTime(m.engineRoar * 0.24, t, smooth);
+    this.#engineFilter?.frequency.setTargetAtTime(85 + m.enginePitch * 190, t, smooth);
+    this.#sheenGain?.gain.setTargetAtTime(m.engineRoar * 0.045, t, smooth);
+    this.#sheenFilter?.frequency.setTargetAtTime(900 + m.enginePitch * 650, t, smooth);
 
-    const turbineFreq = 48 + m.enginePitch * 115;
-    this.#humGain?.gain.setTargetAtTime(m.engineHum * 0.16, t, smooth);
-    this.#humOscA?.frequency.setTargetAtTime(turbineFreq, t, smooth);
-    this.#humOscB?.frequency.setTargetAtTime(turbineFreq * 1.995, t, smooth);
-    this.#humFilter?.frequency.setTargetAtTime(120 + m.enginePitch * 520, t, smooth);
+    const reactorFreq = 38 + m.enginePitch * 16;
+    this.#humGain?.gain.setTargetAtTime(m.engineHum * 0.11, t, smooth);
+    this.#humOscA?.frequency.setTargetAtTime(reactorFreq, t, smooth);
+    this.#humOscB?.frequency.setTargetAtTime(reactorFreq * 1.503, t, smooth);
+    this.#humFilter?.frequency.setTargetAtTime(95 + m.enginePitch * 130, t, smooth);
 
-    this.#rcsGain?.gain.setTargetAtTime(m.rcsJet * 0.14, t, 0.06);
+    this.#rcsGain?.gain.setTargetAtTime(0, t, 0.06);
 
-    this.#warpGain?.gain.setTargetAtTime(m.warpGain * 0.26, t, 0.08);
-    this.#warpOsc?.frequency.setTargetAtTime(65 + m.warpPitch * 220, t, 0.08);
+    const warpFreq = 55 + m.warpPitch * 55;
+    this.#warpGain?.gain.setTargetAtTime(m.warpGain * 0.44, t, 0.06);
+    this.#warpOsc?.frequency.setTargetAtTime(warpFreq, t, 0.06);
+    this.#warpOscB?.frequency.setTargetAtTime(warpFreq * 1.502, t, 0.06);
+    this.#warpFilter?.frequency.setTargetAtTime(180 + m.warpPitch * 420, t, 0.06);
   }
 
   #buildGraph(ctx: AudioContext): void {
@@ -325,34 +372,45 @@ export class Soundscape {
     this.#stressFilter = stressFilter;
     this.#stressGain = stressGain;
 
-    // 5. Ship engine thruster roar (pink noise) + turbine hum + RCS puffs.
+    // 5. Heavy deep-space reaction thruster wash + calm sine reactor body + ion sheen + RCS puffs.
     const engineSource = ctx.createBufferSource();
-    engineSource.buffer = pinkBuffer;
+    engineSource.buffer = noiseBuffer;
     engineSource.loop = true;
-    const engineBand = ctx.createBiquadFilter();
-    engineBand.type = "bandpass";
-    engineBand.frequency.value = 180;
-    engineBand.Q.value = 0.85;
-    const engineLow = ctx.createBiquadFilter();
-    engineLow.type = "lowpass";
-    engineLow.frequency.value = 1800;
+    const engineFilter = ctx.createBiquadFilter();
+    engineFilter.type = "lowpass";
+    engineFilter.frequency.value = 95;
+    engineFilter.Q.value = 0.6;
     const engineGain = ctx.createGain();
     engineGain.gain.value = 0;
-    engineSource.connect(engineBand).connect(engineLow).connect(engineGain).connect(master);
+    engineSource.connect(engineFilter).connect(engineGain).connect(master);
     engineSource.start();
-    this.#engineFilter = engineBand;
+    this.#engineFilter = engineFilter;
     this.#engineGain = engineGain;
+
+    const sheenSource = ctx.createBufferSource();
+    sheenSource.buffer = pinkBuffer;
+    sheenSource.loop = true;
+    const sheenFilter = ctx.createBiquadFilter();
+    sheenFilter.type = "bandpass";
+    sheenFilter.frequency.value = 950;
+    sheenFilter.Q.value = 1.2;
+    const sheenGain = ctx.createGain();
+    sheenGain.gain.value = 0;
+    sheenSource.connect(sheenFilter).connect(sheenGain).connect(master);
+    sheenSource.start();
+    this.#sheenFilter = sheenFilter;
+    this.#sheenGain = sheenGain;
 
     const humOscA = ctx.createOscillator();
     const humOscB = ctx.createOscillator();
-    humOscA.type = "sawtooth";
-    humOscB.type = "triangle";
-    humOscA.frequency.value = 48;
-    humOscB.frequency.value = 48 * 1.995;
+    humOscA.type = "sine";
+    humOscB.type = "sine";
+    humOscA.frequency.value = 38;
+    humOscB.frequency.value = 38 * 1.503;
     const humFilter = ctx.createBiquadFilter();
     humFilter.type = "lowpass";
-    humFilter.frequency.value = 140;
-    humFilter.Q.value = 1.6;
+    humFilter.frequency.value = 100;
+    humFilter.Q.value = 0.7;
     const humGain = ctx.createGain();
     humGain.gain.value = 0;
     humOscA.connect(humFilter);
@@ -378,19 +436,27 @@ export class Soundscape {
     rcsSource.start();
     this.#rcsGain = rcsGain;
 
-    // 6. Interstellar warp harmonic sweep.
+    // 6. Spacetime Hyperdrive harmonic fifth.
     const warpOsc = ctx.createOscillator();
-    warpOsc.type = "triangle";
-    warpOsc.frequency.value = 65;
+    const warpOscB = ctx.createOscillator();
+    warpOsc.type = "sine";
+    warpOscB.type = "sine";
+    warpOsc.frequency.value = 55;
+    warpOscB.frequency.value = 55 * 1.502;
     const warpFilter = ctx.createBiquadFilter();
-    warpFilter.type = "bandpass";
-    warpFilter.frequency.value = 260;
-    warpFilter.Q.value = 1.6;
+    warpFilter.type = "lowpass";
+    warpFilter.frequency.value = 180;
+    warpFilter.Q.value = 0.8;
     const warpGain = ctx.createGain();
     warpGain.gain.value = 0;
-    warpOsc.connect(warpFilter).connect(warpGain).connect(master);
+    warpOsc.connect(warpFilter);
+    warpOscB.connect(warpFilter);
+    warpFilter.connect(warpGain).connect(master);
     warpOsc.start();
+    warpOscB.start();
     this.#warpOsc = warpOsc;
+    this.#warpOscB = warpOscB;
+    this.#warpFilter = warpFilter;
     this.#warpGain = warpGain;
   }
 }

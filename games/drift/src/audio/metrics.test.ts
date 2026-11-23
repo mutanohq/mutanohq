@@ -46,7 +46,7 @@ describe("computeSoundMetrics", () => {
     expect(eclipse.voidRoomTone).toBeLessThan(computeSoundMetrics(BASE).voidRoomTone);
   });
 
-  it("scales layered turbine hum, thruster roar, and RCS jets cleanly with thrust and turns", () => {
+  it("keeps mouse turns silent and makes Hyperdrive louder than normal cruise", () => {
     const idle = computeSoundMetrics(BASE);
     const cruise = computeSoundMetrics({ ...BASE, throttle: 0.8, thrust: 0.8, boostLevel: 0.9 });
     const pulse = computeSoundMetrics({
@@ -57,14 +57,19 @@ describe("computeSoundMetrics", () => {
       supercruiseLevel: 0.8,
     });
     const turning = computeSoundMetrics({ ...BASE, angularSpeed: 0.75 });
+    const warp = computeSoundMetrics({ ...BASE, warpPhase: "transit", warpProgress: 0.2 });
 
     expect(idle.engineHum).toBeCloseTo(0.06, 4);
     expect(idle.engineRoar).toBe(0);
     expect(idle.rcsJet).toBe(0);
 
+    expect(turning.rcsJet).toBe(0);
+    expect(turning.hullStress).toBe(0);
+
     expect(cruise.engineHum).toBeGreaterThan(idle.engineHum);
     expect(cruise.engineRoar).toBeGreaterThan(0.7);
     expect(pulse.enginePitch).toBeGreaterThan(cruise.enginePitch);
-    expect(turning.rcsJet).toBeGreaterThan(0.7);
+    expect(warp.warpGain).toBeGreaterThan(0.95);
+    expect(warp.engineRoar).toBeGreaterThanOrEqual(cruise.engineRoar);
   });
 });

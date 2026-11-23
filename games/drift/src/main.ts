@@ -327,6 +327,7 @@ function main(): void {
   let driveEnv: DriveEnvelope = INITIAL_DRIVE_ENVELOPE;
   let wasBoosting = false;
   let prevSpeed = 0;
+  let warpShock = 0;
   let throttle = 0;
   let hudHidden = false;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
@@ -804,6 +805,7 @@ function main(): void {
           progress: 0,
           stretch: 0,
           speed: 0,
+          justLaunched: false,
           justExitedTransit: false,
           finished: false,
         }
@@ -820,10 +822,15 @@ function main(): void {
         soundscape.playPulseCue(manualGear === "pulse");
         prevGear = manualGear;
       }
+      if (warpStep.justLaunched) {
+        soundscape.playWarpLaunch();
+        warpShock = 1;
+      }
       if (warpStep.justExitedTransit) {
         soundscape.playWarpBoom();
       }
     }
+    warpShock = Math.max(0, warpShock - dt / 0.38);
     driveEnv = overlays.isBlocking
       ? driveEnv
       : stepDriveEnvelope(
@@ -912,7 +919,7 @@ function main(): void {
 
     const hole = nearestHole;
     const dread = hole ? blackHoleDread(hole.radii) : 0;
-    const tremor = overlays.isBlocking ? 0 : MAX_SHAKE_ANGLE * dread * dread;
+    const tremor = overlays.isBlocking ? 0 : MAX_SHAKE_ANGLE * Math.min(1, dread * dread + warpShock * 0.45);
     shake.setFromAxisAngle(
       new Vector3(Math.sin(clock * 13.1), Math.sin(clock * 17.3 + 1), Math.sin(clock * 7.7 + 2)).normalize(),
       tremor * Math.sin(clock * 27.0) * Math.sin(clock * 4.3),
@@ -935,6 +942,8 @@ function main(): void {
       light,
       boost: mode === "manual" && steering.boost && throttle > 0,
       pulse: pulseActive,
+      warpPhase: warpStep.phase,
+      warpProgress: warpStep.progress,
       warpStretch: warpStep.stretch,
       orbitYaw: overlays.isBlocking ? 0 : steering.orbitYaw,
       orbitPitch: overlays.isBlocking ? 0 : steering.orbitPitch,

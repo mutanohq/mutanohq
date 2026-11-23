@@ -5,9 +5,9 @@ import { offsetOf, viewingDistance } from "./reach.ts";
 
 export type WarpPhase = "idle" | "charge" | "transit" | "exit";
 
-export const CHARGE_SECONDS = 1.8;
-export const TRANSIT_SECONDS = 3.0;
-export const EXIT_SECONDS = 2.6;
+export const CHARGE_SECONDS = 2.1;
+export const TRANSIT_SECONDS = 1.65;
+export const EXIT_SECONDS = 1.7;
 export const MIN_WARP_DISTANCE = 0.02 * LIGHT_YEAR;
 
 export interface WarpStep {
@@ -20,6 +20,7 @@ export interface WarpStep {
   readonly stretch: number;
   // Instantaneous visual travel speed in metres per second.
   readonly speed: number;
+  readonly justLaunched: boolean;
   readonly justExitedTransit: boolean;
   readonly finished: boolean;
 }
@@ -32,6 +33,7 @@ const IDLE_STEP: WarpStep = {
   progress: 0,
   stretch: 0,
   speed: 0,
+  justLaunched: false,
   justExitedTransit: false,
   finished: false,
 };
@@ -48,11 +50,6 @@ function clamp01(x: number): number {
 function smoothstep(x: number): number {
   const t = clamp01(x);
   return t * t * (3 - 2 * t);
-}
-
-function smootherstep(x: number): number {
-  const t = clamp01(x);
-  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 function deltaBetween(from: Position, to: Position): Vec3 {
@@ -117,7 +114,6 @@ interface ActiveWarp {
   deltaTransit: Vec3;
   deltaExit: Vec3;
   direction: Vec3;
-  chargeAdvance: number;
   readonly target: Body;
 }
 
@@ -145,7 +141,6 @@ export class WarpDrive {
     const offset = offsetOf(target, start, time);
     const totalDistance = Math.hypot(offset[0], offset[1], offset[2]);
     const finalStandoff = standoffFor(target);
-    const travel = totalDistance - finalStandoff;
     const exitStandoff = Math.max(finalStandoff, exitStandoffFor(target, finalStandoff, totalDistance));
     const exitTravel = Math.max(0, totalDistance - exitStandoff);
     const direction = normalized(deltaBetween(start, destination));
@@ -154,7 +149,6 @@ export class WarpDrive {
       direction[1] * exitTravel,
       direction[2] * exitTravel,
     ]);
-    const chargeAdvance = Math.min(1.2e8, travel * 0.01);
 
     this.#state = {
       phase: "charge",
@@ -168,7 +162,6 @@ export class WarpDrive {
       deltaTransit: deltaBetween(start, exitEntry),
       deltaExit: deltaBetween(exitEntry, destination),
       direction,
-      chargeAdvance,
       target,
     };
     return true;
@@ -206,33 +199,38 @@ export class WarpDrive {
         s.transitStart = currentPosition;
         s.deltaTransit = deltaBetween(s.transitStart, s.exitEntry);
         s.direction = normalized(s.deltaTransit);
-      } else {
-        const progress = clamp01(s.elapsed / CHARGE_SECONDS);
-        const chargeOffset = s.chargeAdvance * progress * progress * progress;
-        const position = translate(s.start, [
-          s.direction[0] * chargeOffset,
-          s.direction[1] * chargeOffset,
-          s.direction[2] * chargeOffset,
-        ]);
-        s.lastPosition = position;
-        const speed = ((3 * s.chargeAdvance * progress * progress) / CHARGE_SECONDS) * rate;
         return {
-          phase: "charge",
+          phase: "transit",
           active: true,
-          position,
+          position: s.transitStart,
           look: s.direction,
-          progress,
-          stretch: 0.32 * progress * progress,
-          speed,
+          progress: 0,
+          stretch: 1.0,
+          speed: 0,
+          justLaunched: true,
           justExitedTransit: false,
           finished: false,
         };
       }
+      const progress = clamp01(s.elapsed / CHARGE_SECONDS);
+      return {
+        phase: "charge",
+        active: true,
+        position: null,
+        look: s.direction,
+        progress,
+        stretch: 0.06 * progress * progress,
+        speed: 0,
+        justLaunched: false,
+        justExitedTransit: false,
+        finished: false,
+      };
     }
 
     if (s.phase === "transit") {
       const progress = clamp01(s.elapsed / TRANSIT_SECONDS);
-      const eased = smootherstep(progress);
+      const inv = 1 - progress;
+      const eased = 1 - inv ** 2.4;
       const position = translate(s.transitStart, [
         s.deltaTransit[0] * eased,
         s.deltaTransit[1] * eased,
@@ -251,24 +249,25 @@ export class WarpDrive {
           position: s.exitEntry,
           look: s.direction,
           progress: 0,
-          stretch: 0.58,
+          stretch: 0.62,
           speed: ((3 * totalExit) / EXIT_SECONDS) * rate,
+          justLaunched: false,
           justExitedTransit: true,
           finished: false,
         };
       }
       const totalTransit = Math.hypot(...s.deltaTransit);
-      const deriv = 30 * progress * progress * (1 - progress) * (1 - progress);
+      const deriv = 2.4 * inv ** 1.4;
       const speed = ((totalTransit * deriv) / TRANSIT_SECONDS) * rate;
-      const bell = Math.sin(progress * Math.PI);
       return {
         phase: "transit",
         active: true,
         position,
         look: s.direction,
         progress,
-        stretch: 0.32 + 0.68 * bell,
+        stretch: 0.62 + 0.38 * inv ** 0.7,
         speed,
+        justLaunched: false,
         justExitedTransit: false,
         finished: false,
       };
@@ -279,7 +278,7 @@ export class WarpDrive {
     const eased = 1 - inv * inv * inv;
     const position = translate(s.exitStart, [s.deltaExit[0] * eased, s.deltaExit[1] * eased, s.deltaExit[2] * eased]);
     s.lastPosition = position;
-    const stretch = 0.58 * (1 - smoothstep(progress));
+    const stretch = 0.62 * (1 - smoothstep(progress));
     const totalExit = Math.hypot(...s.deltaExit);
     const speed = ((3 * totalExit * inv * inv) / EXIT_SECONDS) * rate;
     if (progress >= 1) {
@@ -294,6 +293,7 @@ export class WarpDrive {
         progress: 1,
         stretch: 0,
         speed: 0,
+        justLaunched: false,
         justExitedTransit: false,
         finished: true,
       };
@@ -306,6 +306,7 @@ export class WarpDrive {
       progress,
       stretch,
       speed,
+      justLaunched: false,
       justExitedTransit: false,
       finished: false,
     };

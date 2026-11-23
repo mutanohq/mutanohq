@@ -26,6 +26,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import type { WarpPhase } from "../flight/warp.ts";
 import type { ShipLight } from "./ship-light.ts";
 import { ShipThrusters } from "./ship-thrusters.ts";
 
@@ -74,7 +75,9 @@ export interface ShipFrame {
   readonly light: ShipLight | null;
   readonly boost: boolean;
   readonly pulse: boolean;
-  // Interstellar hyperdrive stretch factor in [0, 1].
+  // Interstellar hyperdrive phase, progress [0, 1], and visual stretch factor [0, 1].
+  readonly warpPhase: WarpPhase;
+  readonly warpProgress: number;
   readonly warpStretch: number;
   // Free-orbit / cockpit-look deltas in radians.
   readonly orbitYaw: number;
@@ -349,7 +352,9 @@ export class ShipView {
     const floatRoll = Math.sin(frame.clock * 0.72) * 0.012 * idleBlend;
     const floatX = Math.sin(frame.clock * 0.55) * 0.08 * idleBlend;
     const floatY = Math.cos(frame.clock * 0.85) * 0.07 * idleBlend;
-    const vib = Math.min(1, frame.boostLevel * 0.45 + frame.warpStretch * 0.9 + frame.pulseLevel * 0.25);
+    const chargeVibration =
+      frame.warpPhase === "charge" ? frame.warpProgress * frame.warpProgress * 0.75 : frame.warpStretch * 0.9;
+    const vib = Math.min(1, frame.boostLevel * 0.45 + chargeVibration + frame.pulseLevel * 0.25);
     const vibY = Math.sin(frame.clock * 58.0) * 0.045 * vib;
     const vibX = Math.cos(frame.clock * 47.0) * 0.035 * vib;
 
@@ -410,17 +415,41 @@ export class ShipView {
     this.#orbitPitch += (this.#targetOrbitPitch - this.#orbitPitch) * orbitBlend;
     this.#orbitZoom += (this.#targetOrbitZoom - this.#orbitZoom) * orbitBlend;
 
-    // Smooth camera pullback and FOV dilation scaled continuously with acceleration envelopes.
+    // Cinematic Hyperdrive choreography: slow FOV build/shrink -> explosive boom & sprint -> looming emergence.
+    const smooth01 = (v: number): number => {
+      const t = Math.min(1, Math.max(0, v));
+      return t * t * (3 - 2 * t);
+    };
+    let warpPullback = 0;
+    let warpFov = 0;
+    if (frame.warpPhase === "charge") {
+      const p = Math.pow(Math.min(1, Math.max(0, frame.warpProgress)), 1.35);
+      warpPullback = 24 * p;
+      warpFov = 24 * p;
+    } else if (frame.warpPhase === "transit") {
+      const p = smooth01(frame.warpProgress);
+      const dashKick = Math.exp(-frame.warpProgress * 4.5);
+      warpPullback = 24 + 54 * dashKick - 2 * p;
+      warpFov = 52 - 18 * p;
+    } else if (frame.warpPhase === "exit") {
+      const inv = 1 - smooth01(frame.warpProgress);
+      warpPullback = 24 * inv;
+      warpFov = 34 * inv;
+    }
+    const camRate =
+      frame.warpPhase === "transit"
+        ? 13
+        : frame.warpPhase === "charge"
+          ? 3.2
+          : frame.warpPhase === "exit"
+            ? 5.5
+            : FOV_RATE;
     const targetPullback =
-      frame.boostLevel * 3.8 + frame.pulseLevel * 8.5 + frame.supercruiseLevel * 4.0 + frame.warpStretch * 6.0;
-    this.#speedPullback += (targetPullback - this.#speedPullback) * (1 - Math.exp(-4 * dt));
+      frame.boostLevel * 3.8 + frame.pulseLevel * 8.5 + frame.supercruiseLevel * 4.0 + warpPullback;
+    this.#speedPullback += (targetPullback - this.#speedPullback) * (1 - Math.exp(-camRate * dt));
     const targetFov =
-      this.#baseFov +
-      frame.boostLevel * 4.0 +
-      frame.pulseLevel * 10.0 +
-      frame.supercruiseLevel * 6.0 +
-      frame.warpStretch * 20.0;
-    this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-FOV_RATE * dt));
+      this.#baseFov + frame.boostLevel * 4.0 + frame.pulseLevel * 10.0 + frame.supercruiseLevel * 6.0 + warpFov;
+    this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-camRate * dt));
 
     this.#chaseRotation.slerp(heading, 1 - Math.exp(-CHASE_RATE * dt));
     this.#orbitEuler.set(this.#orbitPitch, this.#orbitYaw, 0, "YXZ");

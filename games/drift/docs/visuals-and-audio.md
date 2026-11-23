@@ -54,7 +54,7 @@ All sound is synthesized in real time via Web Audio, reacting continuously to ph
 
 - **Void silence:** Deep interstellar space is nearly silent, broken only by faint, cold ship-interior room tone so sound earns its impact when something massive appears.
 - **Scale and proximity pressure:** As a planet or star fills a larger solid angle of the screen, an ultra-low sub-bass rumble swells proportionally to angular size and mass.
-- **Gravitational hull stress and layered engines:** Continuous engine turbine hum, pink-noise thruster plasma roar, RCS maneuvering puffs, and punchy boost/pulse/warp-emergence cues layer cleanly over high-speed metallic hull creaks and steep gravity-well stress.
+- **Gravitational hull stress and layered engines:** Deep sine reactor sub-hum, filtered brown-noise thruster wash, and delicate ion sheen keep mouse steering completely silent, while Hyperdrive delivers the loudest spacetime harmonic boom and dash shockwave over high-speed hull creaks and steep black-hole gravity-well stress.
 - **Black-hole dread:** Approaching an event horizon layers a heavy, pulsing low-frequency drone, warped harmonic interference, and rising tidal tension that peaks at the approach threshold.
 - **Warp and UI feedback:** Crisp, restrained sonic cues accompany warp charge/discharge, scanner lock, scan completion, and Codex logging, with independent master, ambience, and effects volume controls and one-click mute.
 

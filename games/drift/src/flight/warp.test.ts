@@ -65,7 +65,7 @@ describe("WarpDrive", () => {
     expect(remaining).toBeCloseTo(6 * SOLAR_RADIUS, -5);
   });
 
-  it("accelerates during charge and emerges along a decelerating loom into final standoff", () => {
+  it("holds charge cleanly, fires justLaunched once on transit entry, and decelerates into final standoff", () => {
     const start = positionAt([0, 0, 0]);
     const target = star([120, -40, 30]);
     const drive = new WarpDrive();
@@ -75,6 +75,7 @@ describe("WarpDrive", () => {
     let pos = start;
     const dt = 0.1;
     let chargeMoved = false;
+    let launchCount = 0;
     let exitTransitCount = 0;
     const exitDistances: number[] = [];
     const maxSteps = Math.ceil((CHARGE_SECONDS + TRANSIT_SECONDS + EXIT_SECONDS + 1) / dt);
@@ -85,6 +86,9 @@ describe("WarpDrive", () => {
       }
       if (step.phase === "charge" && Math.hypot(...offsetTo(pos, [0, 0, 0])) > 0) {
         chargeMoved = true;
+      }
+      if (step.justLaunched) {
+        launchCount += 1;
       }
       if (step.justExitedTransit) {
         exitTransitCount += 1;
@@ -98,7 +102,8 @@ describe("WarpDrive", () => {
       }
     }
 
-    expect(chargeMoved).toBe(true);
+    expect(chargeMoved).toBe(false);
+    expect(launchCount).toBe(1);
     expect(exitTransitCount).toBe(1);
     expect(exitDistances.length).toBeGreaterThan(5);
     expect(exitDistances[0]!).toBeGreaterThan(exitDistances[exitDistances.length - 1]!);
