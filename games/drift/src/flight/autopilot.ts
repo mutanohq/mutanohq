@@ -52,8 +52,8 @@ export function courseTo(offset: Vec3, viewing: number, forward: Vec3): Course {
   }
   const up: Vec3 = Math.abs(look[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
   const tangent = normalized(cross(look, up));
-  // Drift back toward the viewing distance while circling.
-  const correction = (2 * (distance - viewing)) / viewing;
+  // Hold orbit without ever pushing backward if the ship is already closer than the viewing distance.
+  const correction = Math.max(0, (2 * (distance - viewing)) / viewing);
   const direction = normalized([
     tangent[0] + look[0] * correction,
     tangent[1] + look[1] * correction,

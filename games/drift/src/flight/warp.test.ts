@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Star } from "../universe/bodies.ts";
 import { offsetTo, positionAt } from "../universe/position.ts";
-import { ASTRONOMICAL_UNIT, SOLAR_RADIUS } from "../universe/units.ts";
+import { SOLAR_RADIUS } from "../universe/units.ts";
 import { CHARGE_SECONDS, EXIT_SECONDS, TRANSIT_SECONDS, WarpDrive, warpDestination } from "./warp.ts";
 
 const star = (ly: [number, number, number]): Star => ({
@@ -62,7 +62,7 @@ describe("WarpDrive", () => {
     expect(finished).toBe(true);
     expect(drive.active).toBe(false);
     const remaining = Math.hypot(...offsetTo(pos, target.ly));
-    expect(remaining).toBeCloseTo(0.35 * ASTRONOMICAL_UNIT, -5);
+    expect(remaining).toBeCloseTo(6 * SOLAR_RADIUS, -5);
   });
 
   it("cancels cleanly during charge", () => {

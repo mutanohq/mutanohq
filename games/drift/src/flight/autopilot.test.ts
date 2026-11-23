@@ -41,6 +41,13 @@ describe("courseTo", () => {
     expect(Math.abs(course.direction[2])).toBeLessThan(0.1);
     expect(course.speed).toBeLessThan(1e8);
   });
+
+  it("never pushes the ship backward when already closer than viewing distance", () => {
+    const course = courseTo([0, 0, -0.5e9], 1e9, [0, 0, -1]);
+    expect(course.arrived).toBe(true);
+    expect(course.direction[2]).toBeGreaterThanOrEqual(-1e-6);
+    expect(course.direction[2]).toBeLessThanOrEqual(1e-6);
+  });
 });
 
 describe("nextWanderTarget", () => {

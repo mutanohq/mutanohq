@@ -90,6 +90,13 @@ export function bodiesInSight(universe: Universe, position: Position, time: numb
           sightings.push({ body: planet, offset: planetOffset });
         }
       }
+      for (const nebula of universe.nebulaeOf(star)) {
+        const nebulaOffset = offsetOf(nebula, position, time);
+        const distance = Math.hypot(nebulaOffset[0], nebulaOffset[1], nebulaOffset[2]);
+        if (distance > 0 && nebula.radius / distance > 0.008) {
+          sightings.push({ body: nebula, offset: nebulaOffset });
+        }
+      }
     }
   }
   for (const hole of universe.blackHoles) {
@@ -99,14 +106,30 @@ export function bodiesInSight(universe: Universe, position: Position, time: numb
       sightings.push({ body: hole, offset });
     }
   }
-  for (const nebula of universe.nebulae) {
-    const offset = offsetTo(position, nebula.ly);
+  return sightings;
+}
+
+// Minimum surface clearance in metres to the nearest star, planet, or black hole, for altitude-scaled drive.
+export function nearestSurfaceClearance(universe: Universe, position: Position, time: number): number {
+  let nearest = Infinity;
+  for (const star of universe.stars) {
+    const offset = offsetTo(position, star.ly);
     const distance = Math.hypot(offset[0], offset[1], offset[2]);
-    if (distance > 0 && nebula.radius / distance > 0.008) {
-      sightings.push({ body: nebula, offset });
+    nearest = Math.min(nearest, Math.max(0, distance - star.radius));
+    if (distance < SYSTEM_RANGE * LIGHT_YEAR) {
+      for (const planet of universe.planetsOf(star)) {
+        const pOffset = offsetOf(planet, position, time);
+        const pDist = Math.hypot(pOffset[0], pOffset[1], pOffset[2]);
+        nearest = Math.min(nearest, Math.max(0, pDist - planet.radius));
+      }
     }
   }
-  return sightings;
+  for (const hole of universe.blackHoles) {
+    const offset = offsetTo(position, hole.ly);
+    const distance = Math.hypot(offset[0], offset[1], offset[2]);
+    nearest = Math.min(nearest, Math.max(0, distance - hole.radius));
+  }
+  return nearest;
 }
 
 // The sighting closest to the unit vector `forward`, if any lies within `maxAngle` radians of it.

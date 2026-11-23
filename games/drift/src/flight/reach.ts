@@ -7,16 +7,15 @@ import type { Obstacle } from "./governor.ts";
 // distance; a black hole's is where the sky is already folded around it.
 const STAR_SAFE = 1.6;
 const BLACK_HOLE_SAFE = 2.6;
-// A solid world holds an orbital floor high enough that the massive curved horizon dominates instead of
-// scraping an asteroid-sized floor; a giant keeps clear over its cloud tops.
-const GROUND_CLEARANCE = 0.028;
-const GIANT_SAFE = 1.06;
-// Stars and black holes damp an approach from twice their safe radius; a planet only over its last few
-// hundredths of a radius, so the ship can come down to low orbit in seconds.
-const PLANET_CUSHION = 0.018;
-// How far out each kind starts slowing an incoming ship, in its radii.
-const STAR_INFLUENCE = 200;
-const PLANET_INFLUENCE = 40;
+// A solid world lets the ship skim low orbit a few dozen kilometres above its peaks so the horizon fills
+// the screen; a giant keeps clear just over its cloud tops.
+const GROUND_CLEARANCE = 0.004;
+const GIANT_SAFE = 1.02;
+// Final approach cushion close to the safe radius.
+const PLANET_CUSHION = 0.008;
+// How far out each kind applies its final approach limit, in its radii.
+const STAR_INFLUENCE = 40;
+const PLANET_INFLUENCE = 12;
 const BLACK_HOLE_INFLUENCE = 1e5;
 // Where the autopilot stops at a black hole, in horizon radii: its shadow spans about 30 degrees, with the
 // disk wrapped around it.
@@ -24,12 +23,16 @@ const BLACK_HOLE_VIEWING = 10;
 
 // The vector in metres from the ship to the body's centre at `time` seconds.
 export function offsetOf(body: Body, position: Position, time: number): Vec3 {
-  if (body.kind !== "planet") {
-    return offsetTo(position, body.ly);
+  if (body.kind === "planet") {
+    const star = offsetTo(position, body.star.ly);
+    const orbit = planetOffset(body, time);
+    return [star[0] + orbit[0], star[1] + orbit[1], star[2] + orbit[2]];
   }
-  const star = offsetTo(position, body.star.ly);
-  const orbit = planetOffset(body, time);
-  return [star[0] + orbit[0], star[1] + orbit[1], star[2] + orbit[2]];
+  if (body.kind === "nebula") {
+    const star = offsetTo(position, body.ly);
+    return [star[0] + body.localOffset[0], star[1] + body.localOffset[1], star[2] + body.localOffset[2]];
+  }
+  return offsetTo(position, body.ly);
 }
 
 function planetSafe(planet: Planet): number {
@@ -66,10 +69,10 @@ export function viewingDistance(body: Body): number {
     case "star":
       return 5 * body.radius;
     case "planet":
-      return (body.ring ? 1.8 * body.ring.outer : 2.3) * body.radius;
+      return (body.ring ? 1.55 * body.ring.outer : 1.55) * body.radius;
     case "black-hole":
       return BLACK_HOLE_VIEWING * body.radius;
     case "nebula":
-      return 1.6 * body.radius;
+      return 0.75 * body.radius;
   }
 }

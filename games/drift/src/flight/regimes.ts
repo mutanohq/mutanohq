@@ -1,57 +1,50 @@
-// Travel regimes separating local orbital maneuvering, interplanetary cruise, and interstellar warp.
+// Three-gear altitude-scaled spacecraft drive: Normal, Pulse Drive, and Hyperdrive.
 
-export type ManualRegime = "orbital" | "cruise";
-export type TravelRegime = ManualRegime | "warp";
+export type ManualGear = "normal" | "pulse";
+export type FlightGear = ManualGear | "hyperdrive";
 
-export const ORBITAL_MIN = 25;
-export const ORBITAL_MAX = 5e5;
-export const ORBITAL_DEFAULT = 2e4;
-
-export const CRUISE_MIN = 5e5;
-export const CRUISE_MAX = 5e12;
-export const CRUISE_DEFAULT = 2e9;
-
-export function initialManualSpeed(regime: ManualRegime): number {
-  return regime === "orbital" ? 500 : 5e8;
+export interface DriveOptions {
+  // Normalized throttle in [0, 1].
+  readonly throttle: number;
+  readonly gear: ManualGear;
+  readonly boost: boolean;
+  // Clearance in metres from the ship to the nearest body surface (Infinity in open space).
+  readonly nearestClearance: number;
 }
 
-export function regimeForSpeed(speed: number): ManualRegime {
-  return speed > ORBITAL_MAX ? "cruise" : "orbital";
+const NORMAL_MIN_CAP = 1_500;
+const NORMAL_MAX_CAP = 8e7;
+const NORMAL_CLEARANCE_FACTOR = 0.24;
+const BOOST_MULTIPLIER = 3.2;
+
+const PULSE_MIN_CAP = 2e5;
+const PULSE_MAX_CAP = 1.8e9;
+const PULSE_CLEARANCE_FACTOR = 0.85;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
-export function clampSpeedForRegime(speed: number, regime: ManualRegime): number {
-  const min = regime === "orbital" ? ORBITAL_MIN : CRUISE_MIN;
-  const max = regime === "orbital" ? ORBITAL_MAX : CRUISE_MAX;
-  return Math.min(max, Math.max(min, speed));
+export function nextManualGear(gear: ManualGear): ManualGear {
+  return gear === "normal" ? "pulse" : "normal";
 }
 
-export function nextManualRegime(regime: ManualRegime): ManualRegime {
-  return regime === "orbital" ? "cruise" : "orbital";
+export function stepThrottlePercent(current: number, delta: number): number {
+  return clamp(current + delta, 0, 1);
 }
 
-// Adjusts speed setting by `factor`, jumping immediately to a responsive speed when starting from 0 and
-// automatically bridging between orbital and cruise at their boundary.
-export function stepThrottle(
-  setting: number,
-  regime: ManualRegime,
-  factor: number,
-): { readonly setting: number; readonly regime: ManualRegime } {
-  if (factor === 1) {
-    return { setting: clampSpeedForRegime(setting, regime), regime };
+// Commanded speed in metres per second: automatically scales to clearance from the nearest gravity well
+// so low-orbit flight feels weighty and monumental while open-system transit stays brisk.
+export function driveSpeed(options: DriveOptions): number {
+  const throttle = clamp(options.throttle, 0, 1);
+  if (throttle <= 0) {
+    return 0;
   }
-  if (setting <= 0) {
-    if (factor > 1) {
-      return { setting: initialManualSpeed(regime), regime };
-    }
-    return { setting: 0, regime };
+  const clearance = Number.isFinite(options.nearestClearance) ? Math.max(1_000, options.nearestClearance) : 1e12;
+  if (options.gear === "pulse") {
+    const cap = clamp(PULSE_CLEARANCE_FACTOR * clearance, PULSE_MIN_CAP, PULSE_MAX_CAP);
+    return throttle * cap;
   }
-  const base = Math.max(ORBITAL_MIN, setting);
-  const next = Math.min(CRUISE_MAX, Math.max(ORBITAL_MIN, base * factor));
-  if (regime === "orbital" && next > ORBITAL_MAX) {
-    return { setting: next, regime: "cruise" };
-  }
-  if (regime === "cruise" && next < CRUISE_MIN) {
-    return { setting: next, regime: "orbital" };
-  }
-  return { setting: clampSpeedForRegime(next, regime), regime };
+  const baseCap = clamp(NORMAL_CLEARANCE_FACTOR * clearance, NORMAL_MIN_CAP, NORMAL_MAX_CAP);
+  return throttle * baseCap * (options.boost ? BOOST_MULTIPLIER : 1);
 }

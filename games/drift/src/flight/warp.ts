@@ -1,6 +1,6 @@
 import type { Body } from "../universe/describe.ts";
 import { offsetTo, type Position, translate, type Vec3 } from "../universe/position.ts";
-import { ASTRONOMICAL_UNIT, LIGHT_YEAR } from "../universe/units.ts";
+import { LIGHT_YEAR } from "../universe/units.ts";
 import { offsetOf, viewingDistance } from "./reach.ts";
 
 export type WarpPhase = "idle" | "charge" | "transit" | "exit";
@@ -43,9 +43,9 @@ export function warpDestination(start: Position, target: Body, time: number): Po
     target.kind === "black-hole"
       ? 25 * target.radius
       : target.kind === "nebula"
-        ? 1.6 * target.radius
+        ? 1.2 * target.radius
         : target.kind === "star"
-          ? Math.max(viewingDistance(target), 0.35 * ASTRONOMICAL_UNIT)
+          ? Math.max(viewingDistance(target), 6 * target.radius)
           : viewingDistance(target);
   const travel = distance - standoff;
   if (travel <= 0) {
