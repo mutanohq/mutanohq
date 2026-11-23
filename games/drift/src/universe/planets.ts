@@ -153,7 +153,7 @@ function looksOf(random: Random, type: PlanetType): Looks {
     case "rocky": {
       const tone = pick(random, ROCK_TONES);
       return {
-        radius: between(random, 0.3, 1.6) * EARTH_RADIUS,
+        radius: between(random, 0.55, 2.2) * EARTH_RADIUS,
         albedo: between(random, 0.1, 0.3),
         palette: [jitter(random, tone, 0.2), jitter(random, tone, 0.4), jitter(random, [0.7, 0.68, 0.65], 0.1)],
         atmosphere: random() < 0.4 ? jitter(random, [0.85, 0.65, 0.45], 0.2) : null,
@@ -162,7 +162,7 @@ function looksOf(random: Random, type: PlanetType): Looks {
     }
     case "lava":
       return {
-        radius: between(random, 0.4, 1.8) * EARTH_RADIUS,
+        radius: between(random, 0.55, 2.0) * EARTH_RADIUS,
         albedo: 0.1,
         palette: [
           [0.06, 0.05, 0.045],

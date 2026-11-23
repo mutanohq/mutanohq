@@ -1,10 +1,11 @@
 import { formatQuantity } from "../format.ts";
 import type { BlackHole, Star } from "./bodies.ts";
+import type { Nebula, NebulaVariant } from "./nebulae.ts";
 import type { Planet, PlanetType } from "./planets.ts";
 import { createRandom } from "./random.ts";
 import { spectralType } from "./spectral.ts";
 
-export type Body = Star | BlackHole | Planet;
+export type Body = Star | BlackHole | Planet | Nebula;
 
 const ONSETS = [
   "",
@@ -109,6 +110,12 @@ const PLANET_KINDS: Record<PlanetType, string> = {
   "ice-giant": "ice giant",
 };
 
+const NEBULA_KINDS: Record<NebulaVariant, string> = {
+  emission: "emission nebula",
+  reflection: "reflection nebula",
+  dark: "dark dust nebula",
+};
+
 // What a body is, in a few words for the HUD.
 export function describe(body: Body): string {
   switch (body.kind) {
@@ -118,5 +125,7 @@ export function describe(body: Body): string {
       return describeBlackHole(body);
     case "planet":
       return body.ring ? `${PLANET_KINDS[body.type]} · ringed` : PLANET_KINDS[body.type];
+    case "nebula":
+      return NEBULA_KINDS[body.variant];
   }
 }
