@@ -7,7 +7,7 @@ import { LOG_DEPTH_FRAGMENT, LOG_DEPTH_FRAGMENT_PARS, LOG_DEPTH_VERTEX, LOG_DEPT
 // How bright a star's surface is drawn: well past white, so the bloom spreads it.
 const SURFACE_BRIGHTNESS = 6;
 // The corona quad's half-width, in star radii.
-const CORONA_EXTENT = 6;
+const CORONA_EXTENT = 3.2;
 
 const sphere = new SphereGeometry(1, 96, 48);
 const quad = new PlaneGeometry(2, 2);
@@ -89,9 +89,9 @@ function coronaMaterial(): ShaderMaterial {
         float rho = length(vQuad);
         if (rho < 0.98) discard;
         float angle = atan(vQuad.y, vQuad.x);
-        float streaks = 0.75 + 0.5 * fbm(vec3(cos(angle) * 4.0, sin(angle) * 4.0, rho * 0.6 - time * 0.01), 3);
-        float glow = 0.9 * exp(-(rho - 1.0) * 5.0) + 0.12 * streaks / (rho * rho);
-        float fade = 1.0 - smoothstep(${(CORONA_EXTENT * 0.6).toFixed(1)}, ${CORONA_EXTENT.toFixed(1)}, rho);
+        float streaks = 0.65 + 0.7 * fbm(vec3(cos(angle) * 5.0, sin(angle) * 5.0, rho * 0.8 - time * 0.015), 3);
+        float glow = 0.85 * exp(-(rho - 1.0) * 7.5) + 0.09 * streaks / (rho * rho * rho);
+        float fade = 1.0 - smoothstep(${(CORONA_EXTENT * 0.55).toFixed(1)}, ${CORONA_EXTENT.toFixed(1)}, rho);
         gl_FragColor = vec4(color * glow * fade, 1.0);
         ${LOG_DEPTH_FRAGMENT}
       }

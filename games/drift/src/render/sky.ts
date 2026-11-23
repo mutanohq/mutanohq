@@ -110,14 +110,14 @@ export function createSky(seed: number): Mesh {
 
         vec3 armTint = mix(vec3(0.28, 0.38, 0.62), vec3(0.55, 0.45, 0.38), starHaze);
         vec3 coreTint = vec3(0.95, 0.72, 0.48);
-        vec3 bandColor = (armTint * (0.04 + 0.09 * starHaze * (0.6 + 0.8 * fineClumps)) * band
-          + coreTint * (0.07 + 0.08 * starHaze) * bulge) * occlusion;
+        vec3 bandColor = (armTint * (0.01 + 0.022 * starHaze * (0.6 + 0.8 * fineClumps)) * band
+          + coreTint * (0.018 + 0.02 * starHaze) * bulge) * occlusion;
 
-        // Sparse, austere emission & reflection nebulae in isolated pockets.
-        float nebMask = smoothstep(0.58, 0.82, fbm(d * 2.1 + seedOffset * 0.4, 4));
+        // Ultra-subtle distant background glow; reachable 3D nebulae live in world space instead.
+        float nebMask = smoothstep(0.62, 0.86, fbm(d * 2.1 + seedOffset * 0.4, 4));
         float filaments = pow(max(1.0 - abs(fbm(d * 9.0 + warp + seedOffset, 4) * 2.0 - 1.0), 0.0), 3.0);
         vec3 nebTint = mix(vec3(0.45, 0.14, 0.12), vec3(0.14, 0.26, 0.46), fbm(d * 1.7 + seedOffset * 1.1, 3));
-        vec3 nebula = nebTint * nebMask * (0.035 + 0.06 * filaments) * (0.25 + 0.75 * band) * (1.0 - 0.65 * dustLane);
+        vec3 nebula = nebTint * nebMask * (0.008 + 0.012 * filaments) * (0.25 + 0.75 * band) * (1.0 - 0.65 * dustLane);
 
         vec3 color = bandColor + nebula + galaxy(d) * occlusion;
         gl_FragColor = vec4(color, 1.0);

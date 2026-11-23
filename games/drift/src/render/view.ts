@@ -8,6 +8,7 @@ import { VISIBLE_FLUX } from "../universe/stars.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 import { SYSTEM_RANGE, type Universe } from "../universe/universe.ts";
 import { BlackHoleLens } from "./black-hole.ts";
+import { NebulaField } from "./nebulae.ts";
 import { PlanetBodies, type ResolvedPlanet } from "./planet/bodies.ts";
 import { LuminousPoints, pointEnergy } from "./points.ts";
 import type { ShipPlanetBody } from "./ship-light.ts";
@@ -18,10 +19,11 @@ import { WarpEffect } from "./warp-effect.ts";
 // Enough for every star in reach, with room for clusters.
 const POINT_CAPACITY = 120_000;
 const STAR_SLOTS = 6;
-const PLANET_SLOTS = 6;
-// A body gets a mesh once its radius spans this many pixels, and its point is gone by the second.
-const RESOLVE_PIXELS = 0.5;
-const POINT_GONE_PIXELS = 4;
+const PLANET_SLOTS = 10;
+// A body gets a mesh once its radius spans this many pixels, and its point fades out cleanly.
+const RESOLVE_PIXELS = 0.35;
+const POINT_FADE_START = 0.6;
+const POINT_GONE_PIXELS = 3.2;
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -65,13 +67,21 @@ export class SpaceView {
   readonly #points = new LuminousPoints(POINT_CAPACITY);
   readonly #stars = new StarBodies(STAR_SLOTS);
   readonly #planets = new PlanetBodies(PLANET_SLOTS);
+  readonly #nebulae = new NebulaField();
   readonly #warp: WarpEffect;
 
   constructor(scene: Scene, seed: number, near: number, far: number) {
     this.scene = scene;
     this.lens = new BlackHoleLens(near, far);
     this.#warp = new WarpEffect(seed);
-    scene.add(createSky(seed), this.#points.object, this.#stars.object, this.#planets.object, this.#warp.object);
+    scene.add(
+      createSky(seed),
+      this.#nebulae.object,
+      this.#points.object,
+      this.#stars.object,
+      this.#planets.object,
+      this.#warp.object,
+    );
   }
 
   setPixelRatio(ratio: number): void {
@@ -83,9 +93,10 @@ export class SpaceView {
     const { universe, position, time, pixelAngle } = options;
     const stretch = options.warpStretch ?? 0;
     const points = this.#points;
-    points.setDimFactor(Math.max(0.15, 1 - 0.85 * stretch));
+    points.setDimFactor(Math.max(0, 1 - stretch * 2.8));
     points.begin();
     this.#warp.update(stretch, options.warpDirection ?? null, options.clock);
+    this.#nebulae.update(universe.nebulae, position, options.clock);
 
     let maxAngularRadius = 0;
     const resolvedStars: (ResolvedStar & { pixels: number })[] = [];
@@ -104,7 +115,7 @@ export class SpaceView {
         systems.push({ star, offset });
       }
       const flux = star.luminosity / (distanceLy * distanceLy) / VISIBLE_FLUX;
-      const share = 1 - smoothstep(RESOLVE_PIXELS, POINT_GONE_PIXELS, pixels);
+      const share = 1 - smoothstep(POINT_FADE_START, POINT_GONE_PIXELS, pixels);
       points.add(offset[0], offset[1], offset[2], star.color, pointEnergy(flux) * share);
     }
 
@@ -126,13 +137,14 @@ export class SpaceView {
         const color: Vec3 = [tone[0] * star.color[0], tone[1] * star.color[1], tone[2] * star.color[2]];
         systemPlanets.push({ offset, radius: planet.radius, color, starDirection: light });
 
-        // Reflected starlight, with the lit fraction of the disk the ship sees.
+        // Reflected starlight, smoothly faded at the outer system range boundary so planets never pop in.
         const toShip = normalized([-offset[0], -offset[1], -offset[2]]);
         const phase = (1 + light[0] * toShip[0] + light[1] * toShip[1] + light[2] * toShip[2]) / 2;
         const reflected = (star.luminosity * planet.albedo * planet.radius ** 2) / (4 * planet.orbit ** 2);
         const distanceLy = distance / LIGHT_YEAR;
-        const flux = (reflected * phase) / (distanceLy * distanceLy) / VISIBLE_FLUX;
-        const share = 1 - smoothstep(RESOLVE_PIXELS, POINT_GONE_PIXELS, pixels);
+        const rangeFade = 1 - smoothstep(SYSTEM_RANGE * 0.68, SYSTEM_RANGE, distanceLy);
+        const flux = (reflected * phase * rangeFade) / (distanceLy * distanceLy) / VISIBLE_FLUX;
+        const share = 1 - smoothstep(POINT_FADE_START, POINT_GONE_PIXELS, pixels);
         points.add(offset[0], offset[1], offset[2], color, pointEnergy(flux) * share);
       }
     }

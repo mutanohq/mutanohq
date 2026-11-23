@@ -19,8 +19,8 @@ export function pointEnergy(relativeFlux: number): number {
   return ENERGY_PER_FLUX * relativeFlux * smoothstep(FADE_START, FADE_END, relativeFlux);
 }
 
-// Every unresolved light in the sky: stars, feeding black holes, and planets, rendered as crisp pinpoint
-// HDR lights with subtle diffraction flares only on the brightest suns.
+// Every unresolved light in the sky: stars, feeding black holes, and planets, rendered as razor-sharp
+// astronomical pinpoints with tight diffraction spikes only on the brightest suns.
 export class LuminousPoints {
   readonly object: Points;
   #positions: Float32Array;
@@ -54,10 +54,10 @@ export class LuminousPoints {
         varying float vPeak;
         varying float vSigma;
         varying float vSize;
-        const float PEAK_MAX = 9.0;
-        const float SIGMA_MIN = 0.42;
-        const float SIGMA_MAX = 1.15;
-        const float CORE_MAX = 32.0;
+        const float PEAK_MAX = 2.0;
+        const float SIGMA_MIN = 0.35;
+        const float SIGMA_MAX = 0.72;
+        const float CORE_MAX = 2.6;
         void main() {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           ${LOG_DEPTH_VERTEX}
@@ -66,11 +66,11 @@ export class LuminousPoints {
           float spread = SIGMA_MIN * sqrt(effective / max(peak, 1e-6));
           peak = min(peak * max(spread / SIGMA_MAX, 1.0) * max(spread / SIGMA_MAX, 1.0), CORE_MAX);
           float sigma = min(spread, SIGMA_MAX) * pixelRatio;
-          float flareRoom = peak > 4.0 ? 11.0 : 5.5;
+          float flareRoom = peak > 1.85 ? 10.0 : 4.2;
           vColor = color;
           vPeak = peak;
           vSigma = sigma;
-          vSize = ceil(flareRoom * sigma + 1.5);
+          vSize = ceil(flareRoom * sigma + 1.0);
           gl_PointSize = effective <= 0.0 ? 0.0 : vSize;
         }
       `,
@@ -84,15 +84,14 @@ export class LuminousPoints {
           vec2 p = (gl_PointCoord - 0.5) * vSize;
           float r2 = dot(p, p);
           float core = vPeak * exp(-r2 / (2.0 * vSigma * vSigma));
-          float halo = vPeak * 0.14 * exp(-sqrt(r2) / max(vSigma * 1.6, 0.5));
           float diffraction = 0.0;
-          if (vPeak > 4.0) {
-            float spikeScale = (vPeak - 4.0) * 0.045;
-            float sx = exp(-abs(p.y) / max(0.35 * vSigma, 0.35)) * exp(-abs(p.x) / max(3.6 * vSigma, 1.0));
-            float sy = exp(-abs(p.x) / max(0.35 * vSigma, 0.35)) * exp(-abs(p.y) / max(3.6 * vSigma, 1.0));
+          if (vPeak > 1.85) {
+            float spikeScale = (vPeak - 1.85) * 0.28;
+            float sx = exp(-abs(p.y) / max(0.32 * vSigma, 0.3)) * exp(-abs(p.x) / max(3.8 * vSigma, 1.0));
+            float sy = exp(-abs(p.x) / max(0.32 * vSigma, 0.3)) * exp(-abs(p.y) / max(3.8 * vSigma, 1.0));
             diffraction = spikeScale * (sx + sy);
           }
-          gl_FragColor = vec4(vColor * (core + halo + diffraction), 1.0);
+          gl_FragColor = vec4(vColor * (core + diffraction), 1.0);
           ${LOG_DEPTH_FRAGMENT}
         }
       `,

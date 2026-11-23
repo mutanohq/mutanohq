@@ -30,8 +30,9 @@ const MAX_DISK_SPIN = 0.55;
 const DISK_EXPOSURE = 1.15;
 const DISK_BEAMING = 4.2;
 const SKY_RESOLUTION = 1024;
-// The pass runs once the lensing or the disk spans this many pixels.
-const ACTIVE_PIXELS = 0.5;
+// The pass starts fading in once lensing or the disk spans this many pixels, eliminating abrupt pop-in.
+const ACTIVE_PIXELS = 0.4;
+const FULL_LENS_PIXELS = 3.5;
 
 const fragmentShader = /* glsl */ `
   ${NOISE}
@@ -55,6 +56,8 @@ const fragmentShader = /* glsl */ `
   uniform float observerBoost;
   // Proximity dread factor in [0, 1] driving optical edge distortion and oppressive vignette.
   uniform float dread;
+  // Smooth blend from raw rendered frame to lensed output as the hole grows on screen.
+  uniform float lensStrength;
   varying vec2 vUv;
 
   const float MARCH_RADIUS = ${MARCH_RADIUS.toFixed(1)};
@@ -204,7 +207,8 @@ const fragmentShader = /* glsl */ `
       finalColor.r *= 1.0 + edge * dread * 0.08;
       finalColor.b *= 1.0 - edge * dread * 0.05;
     }
-    gl_FragColor = vec4(finalColor, 1.0);
+    vec3 raw = texture2D(tDiffuse, vUv).rgb;
+    gl_FragColor = vec4(mix(raw, finalColor, lensStrength), 1.0);
   }
 `;
 
@@ -240,6 +244,7 @@ export class BlackHoleLens {
         clock: { value: 0 },
         observerBoost: { value: 1 },
         dread: { value: 0 },
+        lensStrength: { value: 1 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -296,8 +301,11 @@ export class BlackHoleLens {
     }
     uniforms["spinScale"]!.value = SPEED_OF_LIGHT / hole.radius;
     const radii = Math.hypot(...offset) / hole.radius;
+    const maxPixels = largest / pixelAngle;
+    const strength = Math.min(1, Math.max(0, (maxPixels - ACTIVE_PIXELS) / (FULL_LENS_PIXELS - ACTIVE_PIXELS)));
     uniforms["observerBoost"]!.value = radii < MARCH_RADIUS ? 1 / Math.sqrt(1 - 1 / Math.max(radii, 1.01)) : 1;
     uniforms["dread"]!.value = options.dread;
+    uniforms["lensStrength"]!.value = strength;
     uniforms["clock"]!.value = clock;
     const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
     uniforms["tanHalf"]!.value = [tanHalf * camera.aspect, tanHalf];

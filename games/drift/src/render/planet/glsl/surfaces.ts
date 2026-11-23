@@ -172,15 +172,20 @@ export const SURFACES = /* glsl */ `
 
   vec4 craterField(vec3 n, uint craterSeed, float footprint) {
     vec4 total = vec4(0.0);
-    float fadeA = clamp(2.0 - 4.0 * 6.0 * footprint, 0.0, 1.0);
+    float fadeA = clamp(2.0 - 4.0 * 5.0 * footprint, 0.0, 1.0);
     if (fadeA > 0.0) {
-      vec4 cA = craterLayer(n * 6.0, craterSeed ^ 0x13579bdfu);
-      total += fadeA * 0.008 * vec4(cA.x, 6.0 * cA.yzw);
+      vec4 cA = craterLayer(n * 5.0, craterSeed ^ 0x13579bdfu);
+      total += fadeA * 0.011 * vec4(cA.x, 5.0 * cA.yzw);
     }
-    float fadeB = clamp(2.0 - 4.0 * 18.0 * footprint, 0.0, 1.0);
+    float fadeB = clamp(2.0 - 4.0 * 16.0 * footprint, 0.0, 1.0);
     if (fadeB > 0.0) {
-      vec4 cB = craterLayer(n * 18.0, craterSeed ^ 0x2468ace0u);
-      total += fadeB * 0.004 * vec4(cB.x, 18.0 * cB.yzw);
+      vec4 cB = craterLayer(n * 16.0, craterSeed ^ 0x2468ace0u);
+      total += fadeB * 0.0045 * vec4(cB.x, 16.0 * cB.yzw);
+    }
+    float fadeC = clamp(2.0 - 4.0 * 48.0 * footprint, 0.0, 1.0);
+    if (fadeC > 0.0) {
+      vec4 cC = craterLayer(n * 48.0, craterSeed ^ 0x7f4a7c15u);
+      total += fadeC * 0.002 * vec4(cC.x, 48.0 * cC.yzw);
     }
     return total;
   }
@@ -190,15 +195,18 @@ export const SURFACES = /* glsl */ `
     vec4 ridges = surfaceField(1, n, footprint);
     vec4 craters = craterField(n, seed, footprint);
     float ridge = 1.0 - abs(ridges.x);
-    float canyon = smoothstep(0.84, 0.98, ridge);
-    float elevation = height.x + craters.x * 12.0;
+    float canyon = smoothstep(0.82, 0.98, ridge);
+    float elevation = height.x + craters.x * 14.0;
+    // Dark basaltic impact maria contrast sharply against pale weathered highland crags.
+    float maria = smoothstep(-0.12, -0.42, height.x);
     Surface s;
-    s.albedo = mix(c0, c1, smoothstep(-0.28, 0.25, elevation));
-    s.albedo = mix(s.albedo, c2, smoothstep(0.22, 0.56, elevation + 0.28 * ridge * ridge));
-    s.albedo *= 0.72 + 0.38 * ridge * ridge - 0.18 * canyon;
-    s.albedo *= clamp(1.0 + craters.x * 18.0, 0.72, 1.25);
-    vec3 detail = 3.0 * height.yzw * 0.0045 - 9.0 * sign(ridges.x) * ridges.yzw * 0.002 + craters.yzw * 0.28;
-    s.normal = bumped(n, groundSlope(height, ridges, 2.2) + detail);
+    vec3 highland = mix(c1, c2, smoothstep(0.18, 0.54, elevation + 0.3 * ridge * ridge));
+    vec3 basalt = c0 * 0.42;
+    s.albedo = mix(highland, basalt, maria * 0.85);
+    s.albedo *= 0.68 + 0.44 * ridge * ridge - 0.24 * canyon;
+    s.albedo *= clamp(1.0 + craters.x * 22.0, 0.65, 1.32);
+    vec3 detail = 3.0 * height.yzw * 0.0055 - 9.0 * sign(ridges.x) * ridges.yzw * 0.0025 + craters.yzw * 0.34;
+    s.normal = bumped(n, groundSlope(height, ridges, 3.0) + detail);
     s.emission = vec3(0.0);
     s.water = 0.0;
     return s;

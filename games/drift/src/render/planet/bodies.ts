@@ -31,7 +31,7 @@ const PROXY_MARGIN = 1.01;
 // The largest solid worlds on screen, up to this many, get their coarse noise baked once their radius spans
 // this many pixels: their relief is traced from then on, and they cost a fraction as much to draw.
 const BAKES = 2;
-const BAKE_PIXELS = 120;
+const BAKE_PIXELS = 36;
 
 const proxy = new SphereGeometry(1, 48, 24);
 const Y_AXIS = new Vector3(0, 1, 0);
