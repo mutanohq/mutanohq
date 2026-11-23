@@ -1,0 +1,60 @@
+---
+status: APPROVED
+last_updated: 2026-11-23
+scope: Lighting contrast, ship reflections, starfields and nebulae, planetary surfaces and rings, black-hole visuals, and procedural Web Audio.
+---
+
+# Visuals and audio
+
+Every visual and acoustic system in Drift serves one goal: making astronomical scale, darkness, and cosmic energy feel physically overwhelming in a browser.
+
+## Harsh HDR lighting and eclipses
+
+Space has no global ambient light. Drift renders lighting in high dynamic range with stark contrast before tone mapping:
+
+- **True night sides:** Areas turned away from the system's star fall to near-absolute black, punctuated only by real nearby light sources such as lava rifts, aurora/city-free atmospheric scattering limbs, or reflected **planet-shine** from a bright parent world or ring system.
+- **Mutual eclipses:** Planets, major moons, and ring systems occlude direct starlight when aligned between a star and the ship or another world, plunging the ship and shadowed terrain into genuine eclipse darkness.
+- **Rejected alternative — constant ambient hemisphere fill:** Keeping a permanent baseline fill light on the dark side of the ship and planets prevents true silhouettes, makes every world look flatly lit like plastic, and eliminates the dread of entering a planet's shadow.
+
+## Ship rendering and environment reflections
+
+The player's ship is the constant human-scale reference point on screen and must feel solid and metallic:
+
+- **Dynamic environment reflections (IBL):** A lightweight real-time environment cubemap or analytical multi-source reflection rig captures the current star, nearby planet hemisphere, ring glow, nebula backdrop, and accretion disk so metallic and glass hull surfaces reflect the actual world around them.
+- **Reactive engine plumes and hull lighting:** Engine thrust modulates emissive intensity and bloom response, while direct starlight and eclipse occlusion hit the hull cleanly without cheap constant fill.
+
+## Starfields, galactic structure, and nebulae
+
+Interstellar space should look deep, crisp, and structured rather than cluttered with soft glowing spheres:
+
+- **Pinpoint HDR stars:** Unresolved stars render as sharp, sub-pixel-core HDR points with physically ordered brightness distribution; only the brightest nearby suns carry subtle optical glare and bloom, eliminating soft "light balls" floating past the camera.
+- **Galactic plane and dark dust:** The background sky renders a coherent galactic band threaded with **dark dust lanes that actively occlude background starlight**, giving the sky depth, orientation, and ominous dark voids.
+- **Sparse dramatic nebulae:** Volumetric-looking dust clouds and emission filaments appear sparingly across sectors as vast, distant structures that color nearby starlight and provide cosmic landmarks without washing out the blackness of space.
+
+## Planetary surfaces, atmospheres, and rings
+
+Planetary close-ups must sustain scrutiny from thousands of kilometres down to orbital skim altitudes:
+
+- **Rich multi-scale surfaces:** Solid worlds combine macro tectonic plates, impact crater fields with rims and ejecta gradients, deep canyons/rifts, and fine procedural rock, ice, or coastline detail — replacing simple three-color blended noise.
+- **Physically grounded atmospheres and layered clouds:** Precomputed Rayleigh and Mie scattering produces sharp horizon limbs, blue daylight skies, amber-red terminators, and multi-layered clouds that cast crisp shadows onto terrain and shift parallax against the surface.
+- **Two-way ring shadows:** Planetary rings cast patterned shadow bands onto the planet's cloud tops and surface, while the planet's spherical shadow slices cleanly across the back of its rings.
+
+## Black holes as the terror centerpiece
+
+Black holes are Drift's defining emotional set piece and must feel violently luminous and deeply unsettling:
+
+- **Absolute horizon void:** Inside the shadow boundary, zero light escapes; the surrounding photon sphere forms a razor-thin, intensely bright ring contrasting against pure black.
+- **Relativistic Doppler accretion disk:** Turbulent gas spirals rapidly with sharp azimuthal shear and strong Doppler beaming — blinding blue-white on the side rushing toward the camera and dim ember-red on the receding side.
+- **Wide lensing and perceptual dread:** Curved-space ray integration bends distant stars, nebulae, and the galactic band around the shadow; as proximity grows, subtle gravitational lensing distortion, hull vibration, and edge-of-vision tension intensify without obscuring the image into mud.
+
+## Procedural Web Audio soundscape
+
+All sound is synthesized in real time via Web Audio, reacting continuously to physical state rather than looping fixed tracks:
+
+- **Void silence:** Deep interstellar space is nearly silent, broken only by faint, cold ship-interior room tone so sound earns its impact when something massive appears.
+- **Scale and proximity pressure:** As a planet or star fills a larger solid angle of the screen, an ultra-low sub-bass rumble swells proportionally to angular size and mass.
+- **Gravitational hull stress:** High-speed orbital skims, tight turns, and steep gravity wells trigger subtle metallic hull creaks, thruster rumble, and thruster-wash hiss.
+- **Black-hole dread:** Approaching an event horizon layers a heavy, pulsing low-frequency drone, warped harmonic interference, and rising tidal tension that peaks at the approach threshold.
+- **Warp and UI feedback:** Crisp, restrained sonic cues accompany warp charge/discharge, scanner lock, scan completion, and Codex logging, with independent master, ambience, and effects volume controls and one-click mute.
+
+- **Rejected alternative — static licensed music tracks:** Looping pre-recorded ambient tracks cannot swell with a planet's angular size, distort smoothly with black-hole tidal gradient, or stay lightweight and license-clean in a browser build.
