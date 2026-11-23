@@ -12,7 +12,7 @@
 import type { Ship } from "./flight/ship.ts";
 import { type Planet, planetOffset, type PlanetType } from "./universe/planets.ts";
 import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
-import type { Universe } from "./universe/universe.ts";
+import type { UniverseSource } from "./universe/source.ts";
 
 const PLANET_TYPES: readonly PlanetType[] = ["rocky", "lava", "ocean", "ice", "gas-giant", "ice-giant"];
 // Stars searched, nearest first, for a planet of the asked type.
@@ -58,7 +58,12 @@ function nearestBy<T>(items: readonly T[], distance: (item: T) => number): T | u
 
 // The placement `?place=` asks for, or null when it asks for none. Throws when it names something unknown or
 // out of reach, which shows on the developer's console.
-export function devPlacement(universe: Universe, from: Position, time: number, query: string | null): Placement | null {
+export function devPlacement(
+  universe: UniverseSource,
+  from: Position,
+  time: number,
+  query: string | null,
+): Placement | null {
   if (!query) {
     return null;
   }

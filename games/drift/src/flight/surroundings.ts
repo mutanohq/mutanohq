@@ -1,9 +1,10 @@
 import type { Body } from "../universe/describe.ts";
 import { type Planet, planetOffset } from "../universe/planets.ts";
 import { offsetTo, type Position, type Vec3 } from "../universe/position.ts";
+import type { UniverseSource } from "../universe/source.ts";
 import { VISIBLE_FLUX } from "../universe/stars.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
-import { SYSTEM_RANGE, type Universe } from "../universe/universe.ts";
+import { SYSTEM_RANGE } from "../universe/universe.ts";
 import type { Obstacle } from "./governor.ts";
 import { obstacleOf, offsetOf } from "./reach.ts";
 
@@ -18,7 +19,12 @@ export interface Sighting {
 
 // The bodies the ship must keep clear of this frame: stars it could reach within the frame or soon after,
 // the planets around stars it is near, and every black hole in reach.
-export function obstaclesAround(universe: Universe, position: Position, time: number, travel: number): Obstacle[] {
+export function obstaclesAround(
+  universe: UniverseSource,
+  position: Position,
+  time: number,
+  travel: number,
+): Obstacle[] {
   const range = Math.max(STAR_RANGE * LIGHT_YEAR, 2 * travel);
   const obstacles: Obstacle[] = [];
   for (const star of universe.stars) {
@@ -43,7 +49,7 @@ export function obstaclesAround(universe: Universe, position: Position, time: nu
 // How far the ship is carried in the `dt` seconds up to `time`, in metres: inside a planet's influence it
 // moves with the planet along its orbit, as a ship orbiting the planet would, rather than holding still while
 // the ground sweeps into it at tens of kilometres a second.
-export function carriage(universe: Universe, position: Position, time: number, dt: number): Vec3 {
+export function carriage(universe: UniverseSource, position: Position, time: number, dt: number): Vec3 {
   let carrier: Planet | null = null;
   let nearest = 1;
   for (const star of universe.stars) {
@@ -70,7 +76,12 @@ export function carriage(universe: Universe, position: Position, time: number, d
 
 // Every body that can be seen from `position`: stars and planets bright enough to show, black holes that
 // shine or bend the sky visibly. `pixelAngle` is the angle one pixel spans, in radians.
-export function bodiesInSight(universe: Universe, position: Position, time: number, pixelAngle: number): Sighting[] {
+export function bodiesInSight(
+  universe: UniverseSource,
+  position: Position,
+  time: number,
+  pixelAngle: number,
+): Sighting[] {
   const sightings: Sighting[] = [];
   const isVisible = (luminosity: number, radius: number, offset: Vec3): boolean => {
     const distance = Math.hypot(offset[0], offset[1], offset[2]);
@@ -110,7 +121,7 @@ export function bodiesInSight(universe: Universe, position: Position, time: numb
 }
 
 // Minimum surface clearance in metres to the nearest star, planet, or black hole, for altitude-scaled drive.
-export function nearestSurfaceClearance(universe: Universe, position: Position, time: number): number {
+export function nearestSurfaceClearance(universe: UniverseSource, position: Position, time: number): number {
   let nearest = Infinity;
   for (const star of universe.stars) {
     const offset = offsetTo(position, star.ly);

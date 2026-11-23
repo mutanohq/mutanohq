@@ -4,6 +4,7 @@ import { type Nebula, systemNebulae } from "./nebulae.ts";
 import { type Planet, planetarySystem } from "./planets.ts";
 import { absoluteLy, type Position } from "./position.ts";
 import { SectorField } from "./sector-field.ts";
+import type { UniverseMode, UniverseSource } from "./source.ts";
 import { STAR_POPULATIONS } from "./stars.ts";
 
 // Planetary systems and nebulae are generated on demand; this many are kept before the cache starts over.
@@ -12,7 +13,8 @@ const SYSTEM_CACHE_LIMIT = 64;
 export const SYSTEM_RANGE = 0.08;
 
 // Everything within sight of the ship, for one universe seed.
-export class Universe {
+export class Universe implements UniverseSource {
+  readonly mode: UniverseMode = "procedural";
   readonly seed: number;
   #starFields: SectorField<Star>[];
   #holeFields: SectorField<BlackHole>[];

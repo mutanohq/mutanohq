@@ -5,9 +5,10 @@ import type { BlackHole } from "../universe/bodies.ts";
 import type { Nebula } from "../universe/nebulae.ts";
 import { planetOffset } from "../universe/planets.ts";
 import { offsetTo, type Position, type Vec3 } from "../universe/position.ts";
+import type { UniverseSource } from "../universe/source.ts";
 import { VISIBLE_FLUX } from "../universe/stars.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
-import { SYSTEM_RANGE, type Universe } from "../universe/universe.ts";
+import { SYSTEM_RANGE } from "../universe/universe.ts";
 import { BlackHoleLens } from "./black-hole.ts";
 import { PlanetBodies, type ResolvedPlanet } from "./planet/bodies.ts";
 import { LuminousPoints, pointEnergy } from "./points.ts";
@@ -40,7 +41,7 @@ function normalized(vector: Vec3): Vec3 {
 export interface DrawOptions {
   readonly renderer: WebGLRenderer;
   readonly camera: PerspectiveCamera;
-  readonly universe: Universe;
+  readonly universe: UniverseSource;
   readonly position: Position;
   readonly velocity: Vec3;
   readonly dt: number;
