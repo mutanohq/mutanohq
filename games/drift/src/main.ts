@@ -252,7 +252,7 @@ function main(): void {
   let arrivedFor = 0;
   let arrived = false;
   let visited = new Set<number>(currentWorld.visitedStarIds);
-  let nearest: { body: Body; distance: number } | null = null;
+  let nearest: { body: Body; distance: number; offset: Vec3 } | null = null;
   let nearestHole: { body: BlackHole; radii: number } | null = null;
   let systemPlanets: readonly ShipPlanetBody[] = [];
   let maxAngularRadius = 0;
@@ -403,6 +403,7 @@ function main(): void {
     getWorld: () => currentWorld,
     getWorlds: () => worlds,
     getSettings: () => settings,
+    isMuted: () => soundscape.isMuted,
     getMapContext: () => ({
       universe,
       position: ship.position,
@@ -471,6 +472,7 @@ function main(): void {
     },
     onToggleMute: () => {
       soundscape.toggleMute();
+      overlays.refreshIfOpen();
     },
     onToggleBookmark: (entryId) => {
       currentWorld.entries = currentWorld.entries.map((entry) =>
@@ -599,6 +601,7 @@ function main(): void {
           break;
         case "toggle-mute":
           soundscape.toggleMute();
+          overlays.refreshIfOpen();
           break;
         case "toggle-hud":
           hudHidden = !hudHidden;
@@ -618,9 +621,10 @@ function main(): void {
   const survey = (): void => {
     nearest = null;
     for (const star of universe.stars) {
-      const distance = Math.hypot(...offsetTo(ship.position, star.ly));
+      const offset = offsetTo(ship.position, star.ly);
+      const distance = Math.hypot(offset[0], offset[1], offset[2]);
       if (!nearest || distance < nearest.distance) {
-        nearest = { body: star, distance };
+        nearest = { body: star, distance, offset };
       }
     }
     if (nearest && nearest.distance < 0.08 * LIGHT_YEAR) {
@@ -876,9 +880,19 @@ function main(): void {
         );
         soundscape.playScanChime(newlyUnlocked !== undefined);
         if (newlyUnlocked) {
-          hud.showToast(`Milestone: ${newlyUnlocked.title}`, `${entry.name} cataloged · ${newlyUnlocked.reward}`);
+          hud.showBanner({
+            eyebrow: "INSTRUMENTATION UNLOCKED",
+            title: newlyUnlocked.title,
+            subtitle: `${entry.name} cataloged · ${newlyUnlocked.reward}`,
+            tone: "milestone",
+          });
         } else {
-          hud.showToast(`Cataloged: ${entry.name}`, `${entry.summary} recorded in Codex`);
+          hud.showBanner({
+            eyebrow: "SURVEY LOGGED IN CODEX",
+            title: entry.name,
+            subtitle: entry.summary,
+            tone: "survey",
+          });
         }
         persistCurrentWorld();
       }

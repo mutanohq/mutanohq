@@ -168,7 +168,8 @@ export class Input {
           uiAction === "toggle-help" ||
           uiAction === "toggle-map" ||
           uiAction === "toggle-codex" ||
-          uiAction === "toggle-pause"
+          uiAction === "toggle-pause" ||
+          uiAction === "toggle-mute"
         ) {
           this.#actions.push(uiAction);
           event.preventDefault();

@@ -5,6 +5,7 @@ import { hoverFeel, PULL_CUTOFF_RADII } from "./flight/tides.ts";
 import type { WarpPhase } from "./flight/warp.ts";
 import { formatAcceleration, formatDistance, formatQuantity, formatSpeed } from "./format.ts";
 import type { ScanState } from "./game/scanner.ts";
+import { projectCompassVector } from "./hud-math.ts";
 import type { CameraMode } from "./render/ship.ts";
 import type { BlackHole } from "./universe/bodies.ts";
 import { type Body, describe, nameOf } from "./universe/describe.ts";
@@ -14,33 +15,41 @@ import { STANDARD_GRAVITY } from "./universe/units.ts";
 export type Mode = "manual" | "autopilot" | "wander";
 
 const MODE_LABELS: Readonly<Record<Mode, string>> = {
-  manual: "Manual",
-  autopilot: "Fly to Target",
-  wander: "Auto-Tour",
+  manual: "MANUAL",
+  autopilot: "AUTOPILOT",
+  wander: "AUTO-TOUR",
 };
 
 const GEAR_LABELS: Readonly<Record<FlightGear, string>> = {
-  normal: "Normal",
-  pulse: "Pulse Drive",
-  hyperdrive: "Hyperdrive",
+  normal: "NORMAL",
+  pulse: "PULSE DRIVE",
+  hyperdrive: "HYPERDRIVE",
 };
 
 const CAMERA_LABELS: Readonly<Record<CameraMode, string>> = {
-  chase: "Chase",
-  orbit: "Free Orbit",
-  cockpit: "Cockpit",
+  chase: "CHASE",
+  orbit: "FREE ORBIT",
+  cockpit: "COCKPIT",
 };
 
 const WARP_LABELS: Readonly<Record<WarpPhase, string>> = {
   idle: "",
-  charge: "Hyperdrive charging",
-  transit: "Hyperdrive transit",
-  exit: "Dropping from hyperdrive",
+  charge: "HYPERDRIVE CHARGING",
+  transit: "HYPERDRIVE TRANSIT",
+  exit: "DROPPING FROM HYPERDRIVE",
 };
 
-const EDGE_MARGIN = 28;
+const EDGE_MARGIN = 34;
 const PROXIMITY_RADII = 1e6;
 const LETHAL_STRETCH = 100;
+
+// Arc geometry matching SVG path `M 52 186 A 155 155 0 0 1 52 14`.
+const ARC_RADIUS = 155;
+const ARC_CX = 52 + Math.sqrt(ARC_RADIUS * ARC_RADIUS - 86 * 86);
+const ARC_CY = 100;
+const ARC_A0 = Math.atan2(86, 52 - ARC_CX);
+const ARC_A1 = Math.PI * 2 + Math.atan2(-86, 52 - ARC_CX);
+const SCAN_CIRCUMFERENCE = 2 * Math.PI * 16;
 
 export interface HudState {
   readonly speed: number;
@@ -58,7 +67,7 @@ export interface HudState {
   readonly muted: boolean;
   readonly warpPhase: WarpPhase;
   readonly target: { readonly body: Body; readonly offset: Vec3 } | null;
-  readonly nearest: { readonly body: Body; readonly distance: number } | null;
+  readonly nearest: { readonly body: Body; readonly distance: number; readonly offset: Vec3 } | null;
   readonly blackHole: { readonly body: BlackHole; readonly radii: number } | null;
   readonly pull: boolean;
   readonly scan: ScanState;
@@ -67,6 +76,13 @@ export interface HudState {
 export interface ToastAction {
   readonly label: string;
   onClick(): void;
+}
+
+export interface BannerOptions {
+  readonly eyebrow: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly tone?: "survey" | "milestone";
 }
 
 function element(id: string): HTMLElement {
@@ -95,35 +111,55 @@ function formatEta(seconds: number): string {
   return `${Math.round(seconds / 86_400)}d`;
 }
 
-// On-glass cockpit telemetry, optical target reticle, and non-intrusive status toasts.
+// On-glass spacecraft canopy avionics, 3D target compass, optical target reticle, and survey banners.
 export class Hud {
   readonly #root = element("hud");
   readonly #speed = element("hud-speed");
-  readonly #throttleFill = element("hud-throttle-fill");
+  readonly #throttlePct = element("hud-throttle-pct");
+  readonly #driveState = element("hud-drive-state");
+  readonly #throttleArc = element("hud-throttle-arc");
+  readonly #throttlePip = element("hud-throttle-pip");
   readonly #mode = element("hud-mode");
+  readonly #envFlag = element("hud-env-flag");
+  readonly #muteFlag = element("hud-mute-flag");
   readonly #audio = element("hud-audio");
   readonly #crosshair = element("hud-crosshair");
   readonly #nearest = element("hud-nearest");
+  readonly #compass = element("hud-compass");
+  readonly #compassPip = element("hud-compass-pip");
+
   readonly #gravity = element("hud-gravity");
+  readonly #gravityHead = element("hud-gravity-head");
+  readonly #gravHorizon = element("hud-grav-horizon");
+  readonly #gravForce = element("hud-grav-force");
+  readonly #gravTide = element("hud-grav-tide");
+  readonly #gravClock = element("hud-grav-clock");
+
   readonly #marker = element("hud-target");
   readonly #targetName = element("hud-target-name");
   readonly #targetKind = element("hud-target-kind");
   readonly #targetDistance = element("hud-target-distance");
   readonly #targetScan = element("hud-target-scan");
   readonly #scanArc = element("hud-scan-arc");
+  readonly #edgeArrow = element("hud-edge-arrow");
+
+  readonly #banner = element("hud-banner");
+  readonly #bannerEyebrow = element("hud-banner-eyebrow");
+  readonly #bannerTitle = element("hud-banner-title");
+  readonly #bannerSub = element("hud-banner-sub");
+
   readonly #toast = element("hud-toast");
   readonly #toastTitle = element("hud-toast-title");
   readonly #toastSubtitle = element("hud-toast-subtitle");
   readonly #toastAction = element("hud-toast-action") as HTMLButtonElement;
-  readonly #seed = element("hud-seed");
-  readonly #help = element("hud-help");
   readonly #hint = element("hud-hint");
   readonly #projected = new Vector3();
+
+  #bannerTimer: number | null = null;
   #toastTimer: number | null = null;
   #pendingAction: (() => void) | null = null;
 
-  constructor(seed: number) {
-    this.#seed.textContent = `Universe ${seed}`;
+  constructor(_seed: number) {
     this.#toastAction.addEventListener("click", () => {
       const action = this.#pendingAction;
       this.hideToast();
@@ -133,9 +169,8 @@ export class Hud {
     });
   }
 
-  setSeed(seed: number, worldName?: string): void {
-    this.#seed.textContent =
-      worldName && worldName !== `Universe ${seed}` ? `${worldName} · ${seed}` : `Universe ${seed}`;
+  setSeed(_seed: number, _worldName?: string): void {
+    // Sector identity now lives in the unified Ship Computer Deck header rather than the flight canopy.
   }
 
   setVisible(visible: boolean): void {
@@ -146,12 +181,25 @@ export class Hud {
     this.#root.classList.toggle("hidden");
   }
 
-  toggleHelp(): boolean {
-    return this.#help.classList.toggle("open");
-  }
-
   setHint(visible: boolean): void {
     this.#hint.classList.toggle("gone", !visible);
+  }
+
+  showBanner(options: BannerOptions, durationMs = 4600): void {
+    this.#bannerEyebrow.textContent = options.eyebrow;
+    this.#bannerTitle.textContent = options.title;
+    this.#bannerSub.textContent = options.subtitle;
+    this.#banner.classList.toggle("milestone", options.tone === "milestone");
+    this.#banner.classList.remove("shown");
+    void this.#banner.offsetWidth;
+    this.#banner.classList.add("shown");
+    if (this.#bannerTimer !== null) {
+      window.clearTimeout(this.#bannerTimer);
+    }
+    this.#bannerTimer = window.setTimeout(() => {
+      this.#banner.classList.remove("shown");
+      this.#bannerTimer = null;
+    }, durationMs);
   }
 
   hideToast(): void {
@@ -187,52 +235,97 @@ export class Hud {
   update(state: HudState, camera: PerspectiveCamera): void {
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
+      this.#throttlePct.textContent = "WARP";
+      this.#driveState.textContent = GEAR_LABELS.hyperdrive;
     } else {
+      this.#speed.textContent = formatSpeed(state.speed);
       const pct = Math.round(state.throttle * 100);
-      const tag = state.mode === "manual" ? ` · ${pct}%${state.boost ? " Boost" : ""}` : "";
-      this.#speed.textContent = `${formatSpeed(state.speed)}${tag}`;
+      this.#throttlePct.textContent = state.mode === "manual" ? `${pct}%${state.boost ? " BOOST" : ""}` : "AUTO";
+      this.#driveState.textContent = state.boost && state.gear === "normal" ? "BOOST" : GEAR_LABELS[state.gear];
     }
 
-    const barWidth = state.warpPhase !== "idle" ? 100 : Math.round(state.throttle * 100);
-    this.#throttleFill.style.width = `${barWidth}%`;
-    this.#throttleFill.classList.toggle("boost", state.boost && state.gear === "normal");
-    this.#throttleFill.classList.toggle("pulse", state.gear !== "normal");
+    const frac = state.warpPhase !== "idle" ? 1 : Math.min(1, Math.max(0, state.throttle));
+    this.#throttleArc.style.strokeDashoffset = (100 * (1 - frac)).toFixed(1);
+    const angle = ARC_A0 + frac * (ARC_A1 - ARC_A0);
+    const pipX = ARC_CX + ARC_RADIUS * Math.cos(angle);
+    const pipY = ARC_CY + ARC_RADIUS * Math.sin(angle);
+    this.#throttlePip.setAttribute("cx", pipX.toFixed(1));
+    this.#throttlePip.setAttribute("cy", pipY.toFixed(1));
 
-    const camLabel =
-      state.cameraMode === "orbit" && state.orbitLocked ? "Orbit (locked)" : CAMERA_LABELS[state.cameraMode];
+    const boostTone = state.boost && state.gear === "normal";
+    const pulseTone = state.gear !== "normal" || state.warpPhase !== "idle";
+    this.#throttleArc.classList.toggle("boost", boostTone);
+    this.#throttleArc.classList.toggle("pulse", pulseTone);
+    this.#throttlePip.classList.toggle("boost", boostTone);
+    this.#throttlePip.classList.toggle("pulse", pulseTone);
+    this.#driveState.classList.toggle("boost", boostTone);
+    this.#driveState.classList.toggle("pulse", pulseTone);
+
+    const camLabel = state.cameraMode === "orbit" && state.orbitLocked ? "ORBIT LOCK" : CAMERA_LABELS[state.cameraMode];
     const modeLabel =
       state.mode === "autopilot" && state.arrived && state.target
-        ? `Orbiting ${nameOf(state.target.body)}`
+        ? `ORBITING ${nameOf(state.target.body).toUpperCase()}`
         : MODE_LABELS[state.mode];
-    const flags = [
-      GEAR_LABELS[state.gear],
-      modeLabel,
-      camLabel,
-      state.inEclipse ? "in eclipse" : "",
-      state.limited ? "approaching surface" : "",
-    ].filter((part) => part.length > 0);
-    this.#mode.textContent = flags.join(" · ");
-    this.#audio.textContent = state.muted ? "Muted" : "Sound";
+    this.#mode.textContent = `${modeLabel} · ${camLabel}`;
+
+    const envParts = [state.inEclipse ? "ECLIPSE SHADOW" : "", state.limited ? "PROXIMITY LIMIT" : ""].filter(
+      (part) => part.length > 0,
+    );
+    this.#envFlag.textContent = envParts.join(" · ");
+    this.#envFlag.classList.toggle("hidden", envParts.length === 0);
+
+    this.#muteFlag.classList.toggle("hidden", !state.muted);
+    this.#audio.innerHTML = state.muted ? "<kbd>M</kbd> Muted" : "<kbd>M</kbd> Sound";
     this.#crosshair.classList.toggle("hidden", state.cameraMode === "orbit" || state.warpPhase !== "idle");
 
     this.#nearest.textContent = state.nearest
-      ? `Nearest: ${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
-      : "";
-    if (state.blackHole && state.blackHole.radii < PROXIMITY_RADII) {
-      const radii = state.blackHole.radii;
-      const hole = state.blackHole.body;
-      const clockRate = Math.sqrt(Math.max(0, 1 - 1 / radii));
-      const feel = hoverFeel(hole.radius, radii * hole.radius);
-      const verdict = feel.stretch / STANDARD_GRAVITY > LETHAL_STRETCH ? ", enough to tear you apart" : "";
-      this.#gravity.textContent =
-        `${nameOf(hole)}: ${formatQuantity(radii)} horizon radii away${state.pull && radii < PULL_CUTOFF_RADII ? " · pulling you in" : ""}\n` +
-        `Hovering here takes ${formatAcceleration(feel.gravity)} · ` +
-        `the tide stretches you ${formatAcceleration(feel.stretch)} head to foot${verdict}\n` +
-        `Your clock runs at ${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}% of a distant one`;
-    } else {
-      this.#gravity.textContent = "";
-    }
+      ? `${nameOf(state.nearest.body)} · ${formatDistance(state.nearest.distance)}`
+      : "DEEP VOID";
+
+    this.#updateCompass(state, camera);
+    this.#updateGravity(state);
     this.#updateTarget(state, camera);
+  }
+
+  #updateCompass(state: HudState, camera: PerspectiveCamera): void {
+    const tracked = state.target ?? state.nearest;
+    if (!tracked) {
+      this.#compass.classList.add("idle");
+      this.#compassPip.setAttribute("cx", "22");
+      this.#compassPip.setAttribute("cy", "22");
+      return;
+    }
+    this.#compass.classList.remove("idle");
+    const local = this.#projected.set(...tracked.offset).applyMatrix4(camera.matrixWorldInverse);
+    const proj = projectCompassVector([local.x, local.y, local.z]);
+    const px = 22 + proj.x * 15;
+    const py = 22 - proj.y * 15;
+    this.#compassPip.setAttribute("cx", px.toFixed(1));
+    this.#compassPip.setAttribute("cy", py.toFixed(1));
+    this.#compassPip.classList.toggle("ahead", proj.ahead);
+    this.#compassPip.classList.toggle("behind", !proj.ahead);
+    this.#compassPip.classList.toggle("passive", state.target === null);
+  }
+
+  #updateGravity(state: HudState): void {
+    if (!state.blackHole || state.blackHole.radii >= PROXIMITY_RADII) {
+      this.#gravity.classList.remove("shown", "critical");
+      return;
+    }
+    const radii = state.blackHole.radii;
+    const hole = state.blackHole.body;
+    const clockRate = Math.sqrt(Math.max(0, 1 - 1 / radii));
+    const feel = hoverFeel(hole.radius, radii * hole.radius);
+    const lethal = feel.stretch / STANDARD_GRAVITY > LETHAL_STRETCH;
+    const capturing = state.pull && radii < PULL_CUTOFF_RADII;
+
+    this.#gravity.classList.add("shown");
+    this.#gravity.classList.toggle("critical", radii < 40 || lethal);
+    this.#gravityHead.textContent = `${nameOf(hole).toUpperCase()} · GRAVITY WELL${capturing ? " · PULLING INWARD" : ""}`;
+    this.#gravHorizon.textContent = `${formatQuantity(radii)} Rs`;
+    this.#gravForce.textContent = formatAcceleration(feel.gravity);
+    this.#gravTide.textContent = `${formatAcceleration(feel.stretch)}${lethal ? " · LETHAL" : ""}`;
+    this.#gravClock.textContent = `${(clockRate * 100).toFixed(clockRate > 0.999 ? 3 : 1)}%`;
   }
 
   #updateTarget(state: HudState, camera: PerspectiveCamera): void {
@@ -244,7 +337,7 @@ export class Hud {
     const distance = Math.hypot(...target.offset);
     let suffix = "";
     if (state.interstellarTarget && state.mode === "manual" && state.warpPhase === "idle") {
-      suffix = " · J to jump";
+      suffix = " · [J] JUMP";
     } else if (state.closingSpeed > 10 && !state.arrived) {
       const eta = formatEta(distance / state.closingSpeed);
       if (eta) {
@@ -255,21 +348,20 @@ export class Hud {
     this.#targetKind.textContent = describe(target.body);
     this.#targetDistance.textContent = `${formatDistance(distance)}${suffix}`;
 
-    const circumference = 94.25;
     const progress = state.scan.status === "already-scanned" ? 1 : state.scan.progress;
-    this.#scanArc.style.strokeDashoffset = (circumference * (1 - progress)).toFixed(2);
+    this.#scanArc.style.strokeDashoffset = (SCAN_CIRCUMFERENCE * (1 - progress)).toFixed(2);
     const scanning = state.scan.status === "scanning" || state.scan.status === "complete";
     const cataloged = state.scan.status === "already-scanned";
     this.#marker.classList.toggle("scanning", scanning);
     this.#marker.classList.toggle("cataloged", cataloged);
     if (cataloged) {
-      this.#targetScan.textContent = "Cataloged in Codex";
+      this.#targetScan.textContent = "CATALOGED IN CODEX";
     } else if (state.scan.status === "scanning") {
-      this.#targetScan.textContent = `Scanning ${Math.round(progress * 100)}%`;
+      this.#targetScan.textContent = `SCANNING ${Math.round(progress * 100)}%`;
     } else if (state.scan.status === "out-of-range") {
-      this.#targetScan.textContent = `Close within ${formatDistance(state.scan.range)} to scan`;
+      this.#targetScan.textContent = `CLOSE TO ${formatDistance(state.scan.range)} TO SCAN`;
     } else {
-      this.#targetScan.textContent = "Align crosshair to scan";
+      this.#targetScan.textContent = "ALIGN BORESIGHT TO SCAN";
     }
 
     const width = window.innerWidth;
@@ -288,11 +380,16 @@ export class Hud {
       const scale = 1 / Math.max(Math.abs(x), Math.abs(y), 1e-9);
       x *= scale;
       y *= scale;
+      const rad = Math.atan2(-y, x);
+      const deg = (rad * 180) / Math.PI;
+      const ax = 20 + Math.cos(rad) * 23;
+      const ay = 20 + Math.sin(rad) * 23;
+      this.#edgeArrow.style.transform = `translate(${ax.toFixed(1)}px, ${ay.toFixed(1)}px) translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
     }
     const left = Math.min(width - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((x + 1) / 2) * width));
     const top = Math.min(height - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((1 - y) / 2) * height));
-    this.#marker.style.transform = `translate(${left}px, ${top}px)`;
+    this.#marker.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
     this.#marker.classList.toggle("edge", offScreen);
-    this.#marker.classList.toggle("flip", left > width * 0.7);
+    this.#marker.classList.toggle("flip", left > width * 0.68);
   }
 }

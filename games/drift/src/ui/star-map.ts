@@ -41,13 +41,13 @@ const MAX_HOLES_SHOWN = 16;
 const DEFAULT_YAW = 0.55;
 const DEFAULT_PITCH = 0.42;
 
-const COL_INK = "rgb(233 228 217 / 0.86)";
-const COL_DIM = "rgb(171 166 156 / 0.68)";
-const COL_LINE = "rgb(233 228 217 / 0.12)";
-const COL_RING_OUTER = "rgb(217 160 91 / 0.28)";
-const COL_ACCENT = "#d9a05b";
-const COL_SAGE = "#76be96";
-const COL_WARN = "#dd8855";
+const COL_INK = "rgb(236 235 230 / 0.88)";
+const COL_DIM = "rgb(157 164 176 / 0.72)";
+const COL_LINE = "rgb(236 235 230 / 0.12)";
+const COL_RING_OUTER = "rgb(232 168 73 / 0.34)";
+const COL_ACCENT = "#e8a849";
+const COL_SAGE = "#68cfc4";
+const COL_WARN = "#e35d4b";
 
 function rgbCss(color: readonly [number, number, number]): string {
   const r = Math.min(255, Math.max(0, Math.round(color[0] * 255)));
@@ -347,8 +347,28 @@ export class StarMapOverlay {
       ctx.stroke();
 
       const labelPos = this.#projectPoint(ringFraction, 0, 0, cx, cy, scale);
-      ctx.fillStyle = "rgb(171 166 156 / 0.5)";
+      ctx.fillStyle = "rgb(157 164 176 / 0.6)";
       ctx.fillText(`${Math.round(reachLy * ringFraction)} ly`, labelPos.x + 6, labelPos.y - 4);
+    }
+
+    // 12 radial azimuth ticks along the outer boundary ring.
+    const azimuthLabels: Readonly<Record<number, string>> = { 0: "090°", 3: "000°", 6: "270°", 9: "180°" };
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const p0 = this.#projectPoint(Math.cos(a) * 0.97, 0, Math.sin(a) * 0.97, cx, cy, scale);
+      const p1 = this.#projectPoint(Math.cos(a) * 1.02, 0, Math.sin(a) * 1.02, cx, cy, scale);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = i % 3 === 0 ? "rgb(232 168 73 / 0.45)" : "rgb(236 235 230 / 0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      const card = azimuthLabels[i];
+      if (card) {
+        const pt = this.#projectPoint(Math.cos(a) * 1.07, 0, Math.sin(a) * 1.07, cx, cy, scale);
+        ctx.fillStyle = "rgb(157 164 176 / 0.52)";
+        ctx.fillText(card, pt.x - 10, pt.y + 4);
+      }
     }
 
     const starCandidates: { body: Star; offset: [number, number, number]; distance: number }[] = [];
@@ -466,13 +486,27 @@ export class StarMapOverlay {
         (node.body.kind === "black-hole" && node.distanceMetres / LIGHT_YEAR <= reachLy * 2.5)
       ) {
         ctx.fillStyle = isSelected ? COL_ACCENT : COL_DIM;
-        ctx.font = '11.5px "IBM Plex Sans", sans-serif';
+        ctx.font = '11.5px "Barlow", sans-serif';
         ctx.fillText(nameOf(node.body), node.x + node.radius + 8, node.y + 4);
       }
     }
 
-    // Ship marker at origin (0, 0, 0).
+    // Ship marker at origin (0, 0, 0) + dashed course vector toward selected or locked node.
     const shipPt = this.#projectPoint(0, 0, 0, cx, cy, scale);
+    const plotted =
+      nodes.find((n) => n.body.id === this.#selected?.id) ?? nodes.find((n) => n.body.id === context.currentTarget?.id);
+    if (plotted) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(shipPt.x, shipPt.y);
+      ctx.lineTo(plotted.x, plotted.y);
+      ctx.strokeStyle = "rgb(232 168 73 / 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
     ctx.beginPath();
     ctx.moveTo(shipPt.x, shipPt.y - 7);
     ctx.lineTo(shipPt.x + 5, shipPt.y + 5);
@@ -601,7 +635,7 @@ export class StarMapOverlay {
         ctx.stroke();
       }
       ctx.fillStyle = isSelected ? COL_ACCENT : COL_DIM;
-      ctx.font = '11.5px "IBM Plex Sans", sans-serif';
+      ctx.font = '11.5px "Barlow", sans-serif';
       const labelY =
         node.body.kind === "star" ? node.y - node.radius - 7 : node.body.kind === "nebula" ? node.y + 16 : node.y + 4;
       const labelX = node.body.kind === "star" ? node.x - 16 : node.x + node.radius + 7;
@@ -610,6 +644,20 @@ export class StarMapOverlay {
 
     const shipX = cx - starOffset[0] * mapRadius;
     const shipZ = cy - starOffset[2] * mapRadius;
+    const plotted =
+      nodes.find((n) => n.body.id === this.#selected?.id) ?? nodes.find((n) => n.body.id === context.currentTarget?.id);
+    if (plotted) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(shipX, shipZ);
+      ctx.lineTo(plotted.x, plotted.y);
+      ctx.strokeStyle = "rgb(232 168 73 / 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
     ctx.beginPath();
     ctx.moveTo(shipX, shipZ - 6);
     ctx.lineTo(shipX + 5, shipZ + 5);
@@ -688,14 +736,14 @@ export class StarMapOverlay {
 
     const plotBtn = document.createElement("button");
     plotBtn.type = "button";
-    plotBtn.className = "btn";
+    plotBtn.className = "deck-btn subtle";
     plotBtn.textContent = "Plot Target";
     plotBtn.addEventListener("click", () => this.#callbacks.onPlotTarget(selected));
     actions.appendChild(plotBtn);
 
     const flyBtn = document.createElement("button");
     flyBtn.type = "button";
-    flyBtn.className = "btn primary";
+    flyBtn.className = "deck-btn primary";
     flyBtn.textContent = canJump ? "Hyperdrive Jump" : "Fly to Target";
     flyBtn.addEventListener("click", () => {
       if (canJump) {
