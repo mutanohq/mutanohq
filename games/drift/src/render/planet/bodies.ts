@@ -96,6 +96,10 @@ function slotUniforms(luts: AtmosphereLuts): Record<string, IUniform> {
     absorptionLayer: { value: [0, 1] },
     groundAlbedo: { value: 0.3 },
     peak: { value: 0 },
+    hasRing: { value: false },
+    ringInner: { value: 1 },
+    ringOuter: { value: 2 },
+    ringSeedOffset: { value: [0, 0, 0] },
     baked: { value: false },
     bakedA: { value: null },
     bakedB: { value: null },
@@ -256,12 +260,17 @@ export class PlanetBodies {
       slot.lutsStale = true;
     }
     slot.ring.visible = planet.ring !== null;
+    u["hasRing"]!.value = planet.ring !== null;
     if (planet.ring) {
+      const rOffset = ringOffset(planet.seed);
+      u["ringInner"]!.value = planet.ring.inner;
+      u["ringOuter"]!.value = planet.ring.outer;
+      u["ringSeedOffset"]!.value = rOffset;
       slot.ring.geometry.dispose();
       slot.ring.geometry = new RingGeometry(planet.ring.inner, planet.ring.outer, 256, 1);
       const ring = slot.ring.material.uniforms;
       ring["tint"]!.value = planet.palette[2];
-      ring["offset"]!.value = ringOffset(planet.seed);
+      ring["offset"]!.value = rOffset;
     }
   }
 

@@ -53,13 +53,13 @@ export function ringMaterial(): ShaderMaterial {
         float density = smoothstep(0.25, 0.65, coarse) * (0.55 + 0.45 * fine);
         float gap = smoothstep(0.0, 0.02, abs(fract(r * 2.1 + offset.z) - 0.5) - 0.03);
         float alpha = clamp(density * gap * 0.9, 0.0, 0.95);
-        // Shadowed where the planet blocks the star.
+        // Deep penumbra shadow where the planet eclipses its rings.
         vec3 L = normalize((viewMatrix * vec4(lightDirection, 0.0)).xyz);
         vec3 toCentre = vCentre - vViewPosition;
         float along = dot(toCentre, L);
         float miss = length(toCentre - L * along);
-        float shadow = along > 0.0 && miss < vRadius ? 0.06 : 1.0;
-        vec3 color = tint * (0.6 + 0.4 * coarse) * lightColor * shadow * 0.8;
+        float shadow = along > 0.0 ? mix(0.015, 1.0, smoothstep(vRadius * 0.992, vRadius * 1.008, miss)) : 1.0;
+        vec3 color = tint * (0.6 + 0.4 * coarse) * lightColor * shadow * 0.85;
         gl_FragColor = vec4(color, alpha);
         ${LOG_DEPTH_FRAGMENT}
       }

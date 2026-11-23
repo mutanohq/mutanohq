@@ -134,16 +134,71 @@ export const SURFACES = /* glsl */ `
     return relief * peak * (alongA * fieldScale(0) * a.yzw + alongB * fieldScale(1) * b.yzw);
   }
 
+  // Multi-scale Voronoi impact craters using integer-hashed cell seeds: returns vec4(heightOffset, gradient).
+  vec4 craterLayer(vec3 p, uint craterSeed) {
+    vec3 fl = floor(p);
+    ivec3 base = ivec3(fl);
+    vec3 f = p - fl;
+    float bestHeight = 0.0;
+    vec3 bestGrad = vec3(0.0);
+    for (int z = -1; z <= 1; z++) {
+      for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+          ivec3 cell = base + ivec3(x, y, z);
+          uvec3 h = pcg3d(uvec3(cell) ^ uvec3(craterSeed, craterSeed ^ 0xa511e9b3u, craterSeed + 0x63d83595u));
+          vec3 rnd = vec3(h >> 8u) / 16777215.0;
+          if (rnd.x > 0.42) continue;
+          vec3 center = vec3(x, y, z) + 0.18 + 0.64 * rnd;
+          vec3 d = f - center;
+          float dist = length(d);
+          float radius = 0.24 + 0.16 * fract(rnd.y * 17.3);
+          if (dist >= radius) continue;
+          float u = dist / radius;
+          float bowl = -0.65 * pow(max(1.0 - u * u / 0.68, 0.0), 1.4);
+          float rimDist = (u - 0.84) / 0.11;
+          float rim = 0.26 * exp(-rimDist * rimDist);
+          float hVal = bowl + rim;
+          float dBowl = u * u < 0.68 ? (1.82 * u / 0.68) * pow(1.0 - u * u / 0.68, 0.4) : 0.0;
+          float dRim = (-2.0 * rimDist / 0.11) * rim;
+          float dhdu = dBowl + dRim;
+          vec3 dir = dist > 1e-5 ? d / dist : vec3(0.0);
+          bestHeight += hVal;
+          bestGrad += (dhdu / radius) * dir;
+        }
+      }
+    }
+    return vec4(bestHeight, bestGrad);
+  }
+
+  vec4 craterField(vec3 n, uint craterSeed, float footprint) {
+    vec4 total = vec4(0.0);
+    float fadeA = clamp(2.0 - 4.0 * 6.0 * footprint, 0.0, 1.0);
+    if (fadeA > 0.0) {
+      vec4 cA = craterLayer(n * 6.0, craterSeed ^ 0x13579bdfu);
+      total += fadeA * 0.008 * vec4(cA.x, 6.0 * cA.yzw);
+    }
+    float fadeB = clamp(2.0 - 4.0 * 18.0 * footprint, 0.0, 1.0);
+    if (fadeB > 0.0) {
+      vec4 cB = craterLayer(n * 18.0, craterSeed ^ 0x2468ace0u);
+      total += fadeB * 0.004 * vec4(cB.x, 18.0 * cB.yzw);
+    }
+    return total;
+  }
+
   Surface rockySurface(vec3 n, float footprint) {
     vec4 height = surfaceField(0, n, footprint);
     vec4 ridges = surfaceField(1, n, footprint);
+    vec4 craters = craterField(n, seed, footprint);
     float ridge = 1.0 - abs(ridges.x);
+    float canyon = smoothstep(0.84, 0.98, ridge);
+    float elevation = height.x + craters.x * 12.0;
     Surface s;
-    s.albedo = mix(c0, c1, smoothstep(-0.25, 0.25, height.x));
-    s.albedo = mix(s.albedo, c2, smoothstep(0.25, 0.55, height.x + 0.25 * ridge * ridge));
-    s.albedo *= 0.8 + 0.35 * ridge * ridge;
-    vec3 detail = 3.0 * height.yzw * 0.004 - 9.0 * sign(ridges.x) * ridges.yzw * 0.0015;
-    s.normal = bumped(n, groundSlope(height, ridges, 2.0) + detail);
+    s.albedo = mix(c0, c1, smoothstep(-0.28, 0.25, elevation));
+    s.albedo = mix(s.albedo, c2, smoothstep(0.22, 0.56, elevation + 0.28 * ridge * ridge));
+    s.albedo *= 0.72 + 0.38 * ridge * ridge - 0.18 * canyon;
+    s.albedo *= clamp(1.0 + craters.x * 18.0, 0.72, 1.25);
+    vec3 detail = 3.0 * height.yzw * 0.0045 - 9.0 * sign(ridges.x) * ridges.yzw * 0.002 + craters.yzw * 0.28;
+    s.normal = bumped(n, groundSlope(height, ridges, 2.2) + detail);
     s.emission = vec3(0.0);
     s.water = 0.0;
     return s;
@@ -154,10 +209,10 @@ export const SURFACES = /* glsl */ `
     vec4 rifts = surfaceField(1, n, footprint);
     float crack = pow(1.0 - abs(rifts.x), 14.0);
     Surface s;
-    s.albedo = mix(c0, c1, smoothstep(-0.3, 0.3, height.x));
-    s.normal = bumped(n, groundSlope(height, rifts, 2.0) + 4.0 * height.yzw * 0.004);
+    s.albedo = mix(c0 * 0.75, c1 * 0.85, smoothstep(-0.3, 0.3, height.x));
+    s.normal = bumped(n, groundSlope(height, rifts, 2.2) + 4.0 * height.yzw * 0.0045);
     float pulse = 0.85 + 0.15 * sin(clock * 0.4 + height.x * 20.0);
-    s.emission = c2 * (crack * 3.0 + smoothstep(0.3, 0.6, -height.x) * 0.6) * pulse;
+    s.emission = c2 * (crack * 4.2 + smoothstep(0.3, 0.6, -height.x) * 0.85) * pulse;
     s.water = 0.0;
     return s;
   }
@@ -186,12 +241,14 @@ export const SURFACES = /* glsl */ `
   Surface iceSurface(vec3 n, float footprint) {
     vec4 height = surfaceField(0, n, footprint);
     vec4 fractures = surfaceField(1, n, footprint);
+    vec4 craters = craterField(n, seed ^ 0x51a9u, footprint);
     float crack = pow(1.0 - abs(fractures.x), 18.0);
     Surface s;
-    s.albedo = mix(c1, c0, smoothstep(-0.3, 0.3, height.x));
-    s.albedo = mix(s.albedo, c2, crack * 0.8);
-    vec3 detail = 3.5 * height.yzw * 0.002 - 5.0 * sign(fractures.x) * fractures.yzw * 0.002;
-    s.normal = bumped(n, groundSlope(height, fractures, 2.0) + detail);
+    s.albedo = mix(c1, c0, smoothstep(-0.3, 0.3, height.x + craters.x * 8.0));
+    s.albedo = mix(s.albedo, c2, crack * 0.85);
+    s.albedo *= clamp(1.0 + craters.x * 12.0, 0.78, 1.18);
+    vec3 detail = 3.5 * height.yzw * 0.0022 - 5.0 * sign(fractures.x) * fractures.yzw * 0.0022 + craters.yzw * 0.2;
+    s.normal = bumped(n, groundSlope(height, fractures, 2.2) + detail);
     s.emission = vec3(0.0);
     s.water = 0.0;
     return s;

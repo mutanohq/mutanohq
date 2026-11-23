@@ -32,6 +32,10 @@ const VIEW_PARS = /* glsl */ `
   uniform float radiusMetres;
   uniform float pixelAngle;
   uniform bool hasAtmosphere;
+  uniform bool hasRing;
+  uniform float ringInner;
+  uniform float ringOuter;
+  uniform vec3 ringSeedOffset;
   varying vec3 vViewPosition;
 
   // Surfaces are lit as albedo × sunColor, so sunColor stands for π times the sun's illuminance.
@@ -95,6 +99,37 @@ const SURFACE_FRAGMENT = /* glsl */ `
     return t;
   }
 
+  // Ring shadow cast onto the planet surface & cloud tops along sunDirection toward the y = 0 ring plane.
+  float ringHash(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float ringValNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(ringHash(i), ringHash(i + vec3(1, 0, 0)), f.x), mix(ringHash(i + vec3(0, 1, 0)), ringHash(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(ringHash(i + vec3(0, 0, 1)), ringHash(i + vec3(1, 0, 1)), f.x), mix(ringHash(i + vec3(0, 1, 1)), ringHash(i + vec3(1, 1, 1)), f.x), f.y),
+      f.z);
+  }
+
+  float ringShadowOnPlanet(vec3 n, vec3 sun) {
+    if (!hasRing || abs(sun.y) < 1e-4) return 1.0;
+    float k = -n.y / sun.y;
+    if (k <= 0.0) return 1.0;
+    float r = length((n + sun * k).xz);
+    if (r < ringInner || r > ringOuter) return 1.0;
+    float fine = ringValNoise(vec3(r * 90.0, ringSeedOffset.x, ringSeedOffset.y));
+    float coarse = 0.5 * ringValNoise(vec3(r * 9.0, ringSeedOffset.yz)) + 0.25 * ringValNoise(vec3(r * 18.27, ringSeedOffset.yz) + 17.1);
+    float density = smoothstep(0.2, 0.55, coarse) * (0.55 + 0.45 * fine);
+    float gap = smoothstep(0.0, 0.02, abs(fract(r * 2.1 + ringSeedOffset.z) - 0.5) - 0.03);
+    float alpha = clamp(density * gap * 0.9, 0.0, 0.92);
+    return 1.0 - alpha * 0.88;
+  }
+
   void main() {
     vec3 d = normalize(vViewPosition);
     float t = traceGround(d);
@@ -128,8 +163,9 @@ const SURFACE_FRAGMENT = /* glsl */ `
     float muSun = dot(n, sunDirection);
     vec3 sunlight = hasAtmosphere ? sunTransmittance(groundRadius, muSun) : vec3(smoothstep(-0.004, 0.004, muSun));
     sunlight *= sunColor;
-    // Cloud shadows fall on the ground, not on the cloud tops casting them.
+    // Cloud and ring shadows fall on the planet, with cloud tops still catching direct starlight above the ground.
     float shade = clouds > 0.0 ? mix(cloudShadow(n, sunDirection, footprint), 1.0, cover) : 1.0;
+    shade *= ringShadowOnPlanet(n, sunDirection);
     vec3 color = s.albedo * sunlight * shade * max(dot(s.normal, sunDirection), 0.0);
     // Sunglint off the sea, held under the bloom's threshold: from low orbit it spans hundreds of kilometres,
     // and brighter it would wash the whole view out.

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { BlackHole, Star } from "../universe/bodies.ts";
 import { positionAt, type Vec3 } from "../universe/position.ts";
-import { ASTRONOMICAL_UNIT, LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
-import { lightOnShip } from "./ship-light.ts";
+import { ASTRONOMICAL_UNIT, EARTH_RADIUS, LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
+import { lightOnShip, type ShipPlanetBody } from "./ship-light.ts";
 
 function star(ly: Vec3, luminosity: number): Star {
   return {
@@ -64,5 +64,47 @@ describe("lightOnShip", () => {
 
   it("is absent with nothing to shine", () => {
     expect(lightOnShip(ship, [], [hole([1, 0, 0], null)])).toBeNull();
+  });
+
+  it("casts an eclipse umbra when a planet sits between the ship and the star", () => {
+    const sun = star([AU_LY, 0, 0], 1);
+    const occluder: ShipPlanetBody = {
+      offset: [2 * EARTH_RADIUS, 0, 0],
+      radius: EARTH_RADIUS,
+      color: [0.4, 0.6, 0.9],
+      starDirection: [1, 0, 0],
+    };
+    const inUmbra = lightOnShip(ship, [sun], [], [occluder]);
+    expect(inUmbra?.eclipse).toBe(0);
+
+    const beside: ShipPlanetBody = {
+      offset: [0, 2 * EARTH_RADIUS, 0],
+      radius: EARTH_RADIUS,
+      color: [0.4, 0.6, 0.9],
+      starDirection: [1, 0, 0],
+    };
+    const sunlit = lightOnShip(ship, [sun], [], [beside]);
+    expect(sunlit?.eclipse).toBe(1);
+  });
+
+  it("provides planet-shine on the dayside and omits it on the pure night side", () => {
+    const sun = star([AU_LY, 0, 0], 1);
+    const dayside: ShipPlanetBody = {
+      offset: [-1.5 * EARTH_RADIUS, 0, 0],
+      radius: EARTH_RADIUS,
+      color: [0.3, 0.6, 0.9],
+      starDirection: [1, 0, 0],
+    };
+    const nightside: ShipPlanetBody = {
+      offset: [1.5 * EARTH_RADIUS, 0, 0],
+      radius: EARTH_RADIUS,
+      color: [0.3, 0.6, 0.9],
+      starDirection: [1, 0, 0],
+    };
+    const lit = lightOnShip(ship, [sun], [], [dayside]);
+    const dark = lightOnShip(ship, [sun], [], [nightside]);
+    expect(lit?.planetShine).not.toBeNull();
+    expect(lit?.planetShine?.strength).toBeGreaterThan(0.1);
+    expect(dark?.planetShine).toBeNull();
   });
 });

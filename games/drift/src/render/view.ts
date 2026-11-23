@@ -1,5 +1,6 @@
 import type { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
+import { blackHoleDread } from "../flight/tides.ts";
 import type { BlackHole } from "../universe/bodies.ts";
 import { planetOffset } from "../universe/planets.ts";
 import { offsetTo, type Position, type Vec3 } from "../universe/position.ts";
@@ -9,8 +10,10 @@ import { SYSTEM_RANGE, type Universe } from "../universe/universe.ts";
 import { BlackHoleLens } from "./black-hole.ts";
 import { PlanetBodies, type ResolvedPlanet } from "./planet/bodies.ts";
 import { LuminousPoints, pointEnergy } from "./points.ts";
+import type { ShipPlanetBody } from "./ship-light.ts";
 import { createSky } from "./sky.ts";
 import { type ResolvedStar, StarBodies } from "./star-bodies.ts";
+import { WarpEffect } from "./warp-effect.ts";
 
 // Enough for every star in reach, with room for clusters.
 const POINT_CAPACITY = 120_000;
@@ -41,6 +44,17 @@ export interface DrawOptions {
   readonly clock: number;
   // The angle one pixel spans, in radians.
   readonly pixelAngle: number;
+  // Interstellar warp stretch [0, 1] and travel direction.
+  readonly warpStretch?: number;
+  readonly warpDirection?: Vec3 | null;
+}
+
+export interface ViewFrame {
+  readonly hole: BlackHole | null;
+  // Largest body's apparent angular radius on screen, in radians.
+  readonly maxAngularRadius: number;
+  // Local planetary bodies used for ship eclipse occlusion and planet-shine bounce light.
+  readonly systemPlanets: readonly ShipPlanetBody[];
 }
 
 // Everything drawn in the scene around the camera, which stays at the origin while the universe is placed
@@ -51,32 +65,40 @@ export class SpaceView {
   readonly #points = new LuminousPoints(POINT_CAPACITY);
   readonly #stars = new StarBodies(STAR_SLOTS);
   readonly #planets = new PlanetBodies(PLANET_SLOTS);
+  readonly #warp: WarpEffect;
 
   constructor(scene: Scene, seed: number, near: number, far: number) {
     this.scene = scene;
     this.lens = new BlackHoleLens(near, far);
-    scene.add(createSky(seed), this.#points.object, this.#stars.object, this.#planets.object);
+    this.#warp = new WarpEffect(seed);
+    scene.add(createSky(seed), this.#points.object, this.#stars.object, this.#planets.object, this.#warp.object);
   }
 
   setPixelRatio(ratio: number): void {
     this.#points.setPixelRatio(ratio);
   }
 
-  // Lays the scene out for one frame. Returns the black hole the lens is drawing, if any.
-  draw(options: DrawOptions): BlackHole | null {
+  // Lays the scene out for one frame. Returns the drawn black hole, largest angular radius, and local planets.
+  draw(options: DrawOptions): ViewFrame {
     const { universe, position, time, pixelAngle } = options;
+    const stretch = options.warpStretch ?? 0;
     const points = this.#points;
+    points.setDimFactor(Math.max(0.15, 1 - 0.85 * stretch));
     points.begin();
+    this.#warp.update(stretch, options.warpDirection ?? null, options.clock);
 
+    let maxAngularRadius = 0;
     const resolvedStars: (ResolvedStar & { pixels: number })[] = [];
     const systems: { star: (typeof universe.stars)[number]; offset: Vec3 }[] = [];
     for (const star of universe.stars) {
       const offset = offsetTo(position, star.ly);
       const distance = Math.hypot(offset[0], offset[1], offset[2]);
       const distanceLy = distance / LIGHT_YEAR;
-      const pixels = star.radius / distance / pixelAngle;
+      const angular = star.radius / Math.max(distance, 1);
+      const pixels = angular / pixelAngle;
       if (pixels > RESOLVE_PIXELS) {
         resolvedStars.push({ star, offset, pixels });
+        maxAngularRadius = Math.max(maxAngularRadius, Math.asin(Math.min(1, angular)));
       }
       if (distanceLy < SYSTEM_RANGE) {
         systems.push({ star, offset });
@@ -87,30 +109,46 @@ export class SpaceView {
     }
 
     const resolvedPlanets: ResolvedPlanet[] = [];
+    const systemPlanets: ShipPlanetBody[] = [];
     for (const { star, offset: starOffset } of systems) {
       for (const planet of universe.planetsOf(star)) {
         const orbit = planetOffset(planet, time);
         const offset: Vec3 = [starOffset[0] + orbit[0], starOffset[1] + orbit[1], starOffset[2] + orbit[2]];
         const distance = Math.hypot(offset[0], offset[1], offset[2]);
         const light = normalized([-orbit[0], -orbit[1], -orbit[2]]);
-        const pixels = planet.radius / distance / pixelAngle;
+        const angular = planet.radius / Math.max(distance, 1);
+        const pixels = angular / pixelAngle;
         if (pixels > RESOLVE_PIXELS) {
           resolvedPlanets.push({ planet, offset, light, pixels });
+          maxAngularRadius = Math.max(maxAngularRadius, Math.asin(Math.min(1, angular)));
         }
+        const tone = planet.atmosphere ?? planet.palette[1];
+        const color: Vec3 = [tone[0] * star.color[0], tone[1] * star.color[1], tone[2] * star.color[2]];
+        systemPlanets.push({ offset, radius: planet.radius, color, starDirection: light });
+
         // Reflected starlight, with the lit fraction of the disk the ship sees.
         const toShip = normalized([-offset[0], -offset[1], -offset[2]]);
         const phase = (1 + light[0] * toShip[0] + light[1] * toShip[1] + light[2] * toShip[2]) / 2;
         const reflected = (star.luminosity * planet.albedo * planet.radius ** 2) / (4 * planet.orbit ** 2);
         const distanceLy = distance / LIGHT_YEAR;
         const flux = (reflected * phase) / (distanceLy * distanceLy) / VISIBLE_FLUX;
-        const tone = planet.atmosphere ?? planet.palette[1];
-        const color = [tone[0] * star.color[0], tone[1] * star.color[1], tone[2] * star.color[2]];
         const share = 1 - smoothstep(RESOLVE_PIXELS, POINT_GONE_PIXELS, pixels);
         points.add(offset[0], offset[1], offset[2], color, pointEnergy(flux) * share);
       }
     }
 
-    const holes = universe.blackHoles.map((hole) => ({ hole, offset: offsetTo(position, hole.ly) }));
+    let nearestRadii = Infinity;
+    const holes = universe.blackHoles.map((hole) => {
+      const offset = offsetTo(position, hole.ly);
+      const distance = Math.hypot(offset[0], offset[1], offset[2]);
+      const radii = distance / hole.radius;
+      nearestRadii = Math.min(nearestRadii, radii);
+      const apparent = Math.max(Math.sqrt(2 / Math.max(radii, 1)), (hole.disk?.outer ?? 1.5) / Math.max(radii, 1));
+      if (apparent > 0.02) {
+        maxAngularRadius = Math.max(maxAngularRadius, Math.min(1.3, apparent * 0.5));
+      }
+      return { hole, offset };
+    });
     for (const { hole, offset } of holes) {
       if (!hole.disk) {
         continue;
@@ -127,13 +165,16 @@ export class SpaceView {
     this.#stars.update(resolvedStars.sort(byPixels), options.clock);
     this.#planets.update(resolvedPlanets.sort(byPixels), time, options.clock);
 
-    return this.lens.update({
+    const dread = blackHoleDread(nearestRadii);
+    const drawnHole = this.lens.update({
       renderer: options.renderer,
       scene: this.scene,
       camera: options.camera,
       holes,
       pixelAngle,
       clock: options.clock,
+      dread,
     });
+    return { hole: drawnHole, maxAngularRadius, systemPlanets };
   }
 }

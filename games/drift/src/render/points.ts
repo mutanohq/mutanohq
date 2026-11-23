@@ -3,7 +3,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMateri
 import { LOG_DEPTH_FRAGMENT, LOG_DEPTH_FRAGMENT_PARS, LOG_DEPTH_VERTEX, LOG_DEPTH_VERTEX_PARS } from "./glsl.ts";
 
 // Brightness at the faintest visible flux, before the fade-in.
-const ENERGY_PER_FLUX = 0.08;
+const ENERGY_PER_FLUX = 0.085;
 // Fluxes, as multiples of the visibility limit, over which a point fades in. A body at the edge of its
 // population's reach is at most at the limit, so nothing pops into view as sectors load.
 const FADE_START = 1;
@@ -19,8 +19,8 @@ export function pointEnergy(relativeFlux: number): number {
   return ENERGY_PER_FLUX * relativeFlux * smoothstep(FADE_START, FADE_END, relativeFlux);
 }
 
-// Every unresolved light in the sky: stars, feeding black holes, and planets, each a small glow whose light
-// is spread wider as it brightens, the way a lens spreads a bright star.
+// Every unresolved light in the sky: stars, feeding black holes, and planets, rendered as crisp pinpoint
+// HDR lights with subtle diffraction flares only on the brightest suns.
 export class LuminousPoints {
   readonly object: Points;
   #positions: Float32Array;
@@ -43,34 +43,35 @@ export class LuminousPoints {
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
-      uniforms: { pixelRatio: { value: 1 } },
+      uniforms: { pixelRatio: { value: 1 }, dimFactor: { value: 1 } },
       vertexShader: /* glsl */ `
         ${LOG_DEPTH_VERTEX_PARS}
         attribute vec3 color;
         attribute float energy;
         uniform float pixelRatio;
+        uniform float dimFactor;
         varying vec3 vColor;
         varying float vPeak;
         varying float vSigma;
         varying float vSize;
-        const float PEAK_MAX = 6.0;
-        const float SIGMA_MIN = 0.75;
-        // Past this spread a bright star stops widening and its core brightens instead, so it stays a sharp
-        // point under a halo the bloom draws, not a wide blob.
-        const float SIGMA_MAX = 3.0;
-        const float CORE_MAX = 24.0;
+        const float PEAK_MAX = 9.0;
+        const float SIGMA_MIN = 0.42;
+        const float SIGMA_MAX = 1.15;
+        const float CORE_MAX = 32.0;
         void main() {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           ${LOG_DEPTH_VERTEX}
-          float peak = min(energy, PEAK_MAX);
-          float spread = SIGMA_MIN * sqrt(energy / max(peak, 1e-6));
+          float effective = energy * dimFactor;
+          float peak = min(effective, PEAK_MAX);
+          float spread = SIGMA_MIN * sqrt(effective / max(peak, 1e-6));
           peak = min(peak * max(spread / SIGMA_MAX, 1.0) * max(spread / SIGMA_MAX, 1.0), CORE_MAX);
           float sigma = min(spread, SIGMA_MAX) * pixelRatio;
+          float flareRoom = peak > 4.0 ? 11.0 : 5.5;
           vColor = color;
           vPeak = peak;
           vSigma = sigma;
-          vSize = ceil(6.0 * sigma + 2.0);
-          gl_PointSize = energy <= 0.0 ? 0.0 : vSize;
+          vSize = ceil(flareRoom * sigma + 1.5);
+          gl_PointSize = effective <= 0.0 ? 0.0 : vSize;
         }
       `,
       fragmentShader: /* glsl */ `
@@ -81,8 +82,17 @@ export class LuminousPoints {
         varying float vSize;
         void main() {
           vec2 p = (gl_PointCoord - 0.5) * vSize;
-          float intensity = vPeak * exp(-dot(p, p) / (2.0 * vSigma * vSigma));
-          gl_FragColor = vec4(vColor * intensity, 1.0);
+          float r2 = dot(p, p);
+          float core = vPeak * exp(-r2 / (2.0 * vSigma * vSigma));
+          float halo = vPeak * 0.14 * exp(-sqrt(r2) / max(vSigma * 1.6, 0.5));
+          float diffraction = 0.0;
+          if (vPeak > 4.0) {
+            float spikeScale = (vPeak - 4.0) * 0.045;
+            float sx = exp(-abs(p.y) / max(0.35 * vSigma, 0.35)) * exp(-abs(p.x) / max(3.6 * vSigma, 1.0));
+            float sy = exp(-abs(p.x) / max(0.35 * vSigma, 0.35)) * exp(-abs(p.y) / max(3.6 * vSigma, 1.0));
+            diffraction = spikeScale * (sx + sy);
+          }
+          gl_FragColor = vec4(vColor * (core + halo + diffraction), 1.0);
           ${LOG_DEPTH_FRAGMENT}
         }
       `,
@@ -93,6 +103,10 @@ export class LuminousPoints {
 
   setPixelRatio(ratio: number): void {
     (this.object.material as ShaderMaterial).uniforms["pixelRatio"]!.value = ratio;
+  }
+
+  setDimFactor(factor: number): void {
+    (this.object.material as ShaderMaterial).uniforms["dimFactor"]!.value = factor;
   }
 
   begin(): void {

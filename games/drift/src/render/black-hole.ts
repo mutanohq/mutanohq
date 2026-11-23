@@ -23,12 +23,12 @@ const MARCH_RADIUS = 100;
 const MAX_STEPS = 200;
 // The fastest the disk is drawn turning at its inner edge, in radians per second. A stellar black hole's
 // disk really turns hundreds of times a second, which would only flicker.
-const MAX_DISK_SPIN = 0.35;
+const MAX_DISK_SPIN = 0.55;
 // The disk's brightness at its hottest radius, before the Doppler beaming, and the power of the shift g the
-// beaming goes as: g^3 for a line, g^4 integrated over the spectrum. Between the two keeps the receding side
-// visible.
-const DISK_EXPOSURE = 0.6;
-const DISK_BEAMING = 3.5;
+// beaming goes as: g^3 for a line, g^4 integrated over the spectrum. Strong contrast highlights the searing
+// approaching side against the ember receding side.
+const DISK_EXPOSURE = 1.15;
+const DISK_BEAMING = 4.2;
 const SKY_RESOLUTION = 1024;
 // The pass runs once the lensing or the disk spans this many pixels.
 const ACTIVE_PIXELS = 0.5;
@@ -53,6 +53,8 @@ const fragmentShader = /* glsl */ `
   uniform float clock;
   // How much bluer and brighter the light reaching a camera held still in the well is: 1/sqrt(1 - Rs/r).
   uniform float observerBoost;
+  // Proximity dread factor in [0, 1] driving optical edge distortion and oppressive vignette.
+  uniform float dread;
   varying vec2 vUv;
 
   const float MARCH_RADIUS = ${MARCH_RADIUS.toFixed(1)};
@@ -130,6 +132,7 @@ const fragmentShader = /* glsl */ `
     float b = length(cross(hole, d));
     vec4 disk = vec4(0.0);
     bool captured = false;
+    float minR = distance;
 
     bool enters = distance < MARCH_RADIUS || (s > 0.0 && b < MARCH_RADIUS);
     if (!enters) {
@@ -154,8 +157,10 @@ const fragmentShader = /* glsl */ `
       vec3 v = d * inversesqrt(1.0 - dot(c0, c0) / (r0 * r0 * r0));
       vec3 h = cross(x, v);
       float h2 = dot(h, h);
+      minR = r0;
       for (int i = 0; i < ${MAX_STEPS}; i++) {
         float r = length(x);
+        minR = min(minR, r);
         if (r < 1.0) { captured = true; break; }
         if (r > MARCH_RADIUS && dot(x, v) > 0.0) break;
         if (disk.a > 0.98) break;
@@ -183,7 +188,23 @@ const fragmentShader = /* glsl */ `
     }
 
     vec3 behind = captured ? vec3(0.0) : background(d);
-    gl_FragColor = vec4(disk.rgb + (1.0 - disk.a) * behind, 1.0);
+    if (!captured && enters) {
+      // Razor-thin photon sphere ring just outside r = 1.5 Rs contrasting against pure black.
+      float ringGap = max(minR - 1.5, 0.0);
+      float photon = exp(-pow(ringGap * 7.5, 2.0)) * (1.8 + 1.4 * hasDisk) * (0.4 + 0.6 * dread);
+      vec3 photonTint = hasDisk > 0.5 ? blackbody(diskTemperature * 1.35) : vec3(0.82, 0.9, 1.0);
+      behind += photonTint * photon;
+    }
+    vec3 finalColor = disk.rgb + (1.0 - disk.a) * behind;
+    if (dread > 0.001) {
+      vec2 centered = vUv * 2.0 - 1.0;
+      float edge = dot(centered, centered);
+      float vignette = smoothstep(0.35, 1.55, edge);
+      finalColor *= mix(1.0, 0.35, vignette * dread * 0.72);
+      finalColor.r *= 1.0 + edge * dread * 0.08;
+      finalColor.b *= 1.0 - edge * dread * 0.05;
+    }
+    gl_FragColor = vec4(finalColor, 1.0);
   }
 `;
 
@@ -218,6 +239,7 @@ export class BlackHoleLens {
         spinScale: { value: 1 },
         clock: { value: 0 },
         observerBoost: { value: 1 },
+        dread: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -241,6 +263,7 @@ export class BlackHoleLens {
     readonly holes: readonly { readonly hole: BlackHole; readonly offset: Vec3 }[];
     readonly pixelAngle: number;
     readonly clock: number;
+    readonly dread: number;
   }): BlackHole | null {
     const { renderer, scene, camera, holes, pixelAngle, clock } = options;
     let chosen: { readonly hole: BlackHole; readonly offset: Vec3 } | null = null;
@@ -274,6 +297,7 @@ export class BlackHoleLens {
     uniforms["spinScale"]!.value = SPEED_OF_LIGHT / hole.radius;
     const radii = Math.hypot(...offset) / hole.radius;
     uniforms["observerBoost"]!.value = radii < MARCH_RADIUS ? 1 / Math.sqrt(1 - 1 / Math.max(radii, 1.01)) : 1;
+    uniforms["dread"]!.value = options.dread;
     uniforms["clock"]!.value = clock;
     const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
     uniforms["tanHalf"]!.value = [tanHalf * camera.aspect, tanHalf];
