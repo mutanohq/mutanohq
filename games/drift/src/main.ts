@@ -288,13 +288,6 @@ function main(): void {
   composer.addPass(view.lens.pass);
 
   const shipView = new ShipView();
-  void (async () => {
-    try {
-      await shipView.loadModel(`${import.meta.env.BASE_URL}ship/spaceship.glb`);
-    } catch (error) {
-      reportError(error);
-    }
-  })();
   const shipPass = new RenderPass(shipView.scene, camera);
   shipPass.clear = false;
   shipPass.clearDepth = true;

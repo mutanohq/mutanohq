@@ -12,8 +12,6 @@ import {
 
 import { LOG_DEPTH_FRAGMENT, LOG_DEPTH_FRAGMENT_PARS, LOG_DEPTH_VERTEX, LOG_DEPTH_VERTEX_PARS } from "./glsl.ts";
 
-export type NozzleLayout = "standin" | "gltf";
-
 export interface ThrusterInput {
   readonly clock: number;
   readonly thrust: number;
@@ -32,15 +30,9 @@ interface NozzleSpec {
   readonly radius: number;
 }
 
-const STANDIN_NOZZLES: readonly [NozzleSpec, NozzleSpec] = [
+const NOZZLES: readonly [NozzleSpec, NozzleSpec] = [
   { x: -2.6, y: -0.05, z: 7.35, radius: 0.72 },
   { x: 2.6, y: -0.05, z: 7.35, radius: 0.72 },
-];
-
-// Measured directly from the rear engine bell rims of public/ship/spaceship.glb after scaling to 22m.
-const GLTF_NOZZLES: readonly [NozzleSpec, NozzleSpec] = [
-  { x: -3.57, y: -1.16, z: 9.85, radius: 1.38 },
-  { x: 3.57, y: -1.16, z: 9.85, radius: 1.38 },
 ];
 
 interface EngineUnit {
@@ -279,19 +271,14 @@ export class ShipThrusters {
     this.#rcsDorsalPitch = makeJet([0, 1.4, -7.8], 0, 0);
     this.#rcsVentralPitch = makeJet([0, -1.4, -7.8], Math.PI, 0);
 
-    this.setNozzleLayout("standin");
-  }
-
-  setNozzleLayout(layout: NozzleLayout): void {
-    const specs = layout === "gltf" ? GLTF_NOZZLES : STANDIN_NOZZLES;
     for (let i = 0; i < 2; i++) {
-      const spec = specs[i]!;
+      const spec = NOZZLES[i]!;
       const unit = this.#engines[i]!;
       unit.root.position.set(spec.x, spec.y, spec.z);
       unit.baseRadius = spec.radius;
       unit.core.scale.setScalar(spec.radius * 0.95);
     }
-    this.#sternLight.position.set(0, layout === "gltf" ? -1.1 : -0.1, layout === "gltf" ? 12.2 : 9.4);
+    this.#sternLight.position.set(0, -0.1, 9.4);
   }
 
   update(input: ThrusterInput): void {

@@ -1997,16 +1997,6 @@ input[type="range"]::-moz-range-thumb {
   color: var(--ink-dim);
 }
 
-.controls-wrap .credit {
-  margin-top: 38px;
-  font-size: 12.5px;
-  color: var(--ink-muted);
-}
-
-.controls-wrap .credit a {
-  color: var(--ink-dim);
-}
-
 /* ==========================================================================
    RESPONSIVE & REDUCED MOTION
    ========================================================================== */

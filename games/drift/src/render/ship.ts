@@ -1,7 +1,6 @@
 import {
   AmbientLight,
   BackSide,
-  Box3,
   BoxGeometry,
   Color,
   ConeGeometry,
@@ -14,7 +13,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  type Object3D,
   PMREMGenerator,
   Quaternion,
   Scene,
@@ -24,7 +22,6 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import type { WarpPhase } from "../flight/warp.ts";
 import type { ShipLight } from "./ship-light.ts";
@@ -50,9 +47,6 @@ const ATTITUDE_RATE = 3.5;
 const ENGINE_IDLE = 0.15;
 const ENGINE_FULL = 2.8;
 const THRUST_RATE = 2.5;
-// The ship's length in metres, nose to engines; the model is scaled to it.
-const SHIP_LENGTH = 22;
-const MODEL_TURN = Math.PI;
 const SUN_INTENSITY = 5.5;
 const BROAD_INTENSITY = 3.2;
 const PLANET_BOUNCE_INTENSITY = 1.6;
@@ -217,8 +211,7 @@ export class ShipView {
   readonly #boostEmissive = new Color(1.0, 0.9, 0.7);
   readonly #pulseEmissive = new Color(0.55, 0.88, 1.0);
   readonly #tmpEmissive = new Color();
-  #model: Object3D;
-  #glows: Glow[];
+  readonly #glows: Glow[];
   readonly #sun = new DirectionalLight(0xffffff, 0);
   readonly #planetBounce = new DirectionalLight(0xffffff, 0);
   readonly #fill = new HemisphereLight(0x8fa6c8, 0x05070c, FILL_INTENSITY);
@@ -246,8 +239,7 @@ export class ShipView {
       emissiveIntensity: 3,
     });
     this.#glows = [{ material: engine, base: engine.emissiveIntensity }];
-    this.#model = standInHull(engine);
-    this.#attitude.add(this.#model, this.#thrusters.group);
+    this.#attitude.add(standInHull(engine), this.#thrusters.group);
     this.#craft.add(this.#attitude);
     this.scene.add(this.#craft, this.#sun, this.#planetBounce, this.#fill, this.#broad);
     this.#sun.target = this.#craft;
@@ -299,29 +291,6 @@ export class ShipView {
       Math.abs(this.#targetOrbitPitch) > 0.01 ||
       Math.abs(this.#targetOrbitZoom - 1) > 0.02
     );
-  }
-
-  // Swaps the stand-in hull for the glTF model at `url` once it loads; the stand-in stays if loading fails.
-  async loadModel(url: string): Promise<void> {
-    const model = (await new GLTFLoader().loadAsync(url)).scene;
-    const fitted = new Group();
-    fitted.add(model);
-    model.rotation.y = MODEL_TURN;
-    model.updateMatrixWorld(true);
-    const bounds = new Box3().setFromObject(model);
-    model.position.copy(bounds.getCenter(new Vector3())).negate();
-    fitted.scale.setScalar(SHIP_LENGTH / bounds.getSize(new Vector3()).z);
-    const glows: Glow[] = [];
-    model.traverse((node) => {
-      if (node instanceof Mesh && node.material instanceof MeshStandardMaterial && node.material.emissiveMap) {
-        glows.push({ material: node.material, base: node.material.emissiveIntensity });
-      }
-    });
-    this.#attitude.remove(this.#model);
-    this.#model = fitted;
-    this.#attitude.add(fitted);
-    this.#glows = glows;
-    this.#thrusters.setNozzleLayout("gltf");
   }
 
   updateEnvironment(renderer: WebGLRenderer, light: ShipLight | null, dt: number): void {
