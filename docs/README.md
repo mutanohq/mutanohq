@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-23
+last_updated: 2026-11-30
 scope: Index of the project documentation.
 ---
 
@@ -46,10 +46,11 @@ The project's overview documents, for example:
 
 ## Specifications
 
-| Document                            | Contains                                                               |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| [Tests](specs/tests.md)             | Test categories, where each lives, and coverage.                       |
-| [Stack tests](specs/stack-tests.md) | The stack's runners, file names, configuration, scripts, and commands. |
+| Document                                | Contains                                                               |
+| --------------------------------------- | ---------------------------------------------------------------------- |
+| [Tests](specs/tests.md)                 | Test categories, where each lives, and coverage.                       |
+| [Stack tests](specs/stack-tests.md)     | The stack's runners, file names, configuration, scripts, and commands. |
+| [Binary assets](specs/binary-assets.md) | When a binary file may be committed, size budgets, and preparing one.  |
 
 ## Games
 
