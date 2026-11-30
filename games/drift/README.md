@@ -58,4 +58,4 @@ Some liberties are taken for the view. Planets are lit as an eye would adapt. Ac
 
 The ship (`public/ship/spaceship.glb`) is based on ["SpaceShip"](https://sketchfab.com/3d-models/spaceship-6164a883f57f4f13938c3c5999bc0e1f) by [JazOone](https://sketchfab.com/JazOone), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its textures were scaled from 4096 to 2048 pixels and saved as JPEG, and the files were packed into one GLB. `public/ship/LICENSE.txt` is the licence note that came with it. The game credits it in the controls panel (?). The model is not under the code's license.
 
-Interface typography uses locally bundled subsets of **IBM Plex Sans** and **IBM Plex Mono** (`public/fonts/`), licensed under the [SIL Open Font License 1.1](public/fonts/LICENSE.txt).
+Interface typography uses locally bundled **Marcellus** and **Jost** (`public/fonts/`), licensed under the [SIL Open Font License 1.1](public/fonts/LICENSE.txt).
