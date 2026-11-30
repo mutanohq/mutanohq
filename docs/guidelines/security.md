@@ -1,6 +1,6 @@
 ---
 status: APPROVED
-last_updated: 2026-11-13
+last_updated: 2026-11-30
 scope: How code keeps the project's security commitments, for anyone writing or reviewing a change.
 ---
 
@@ -33,7 +33,7 @@ When the project stores or issues secrets:
 ## Untrusted input
 
 - Every input crossing a trust boundary is validated at that boundary, before any other code sees it, and parsed into a typed value. What does not parse is rejected, not passed along.
-- Every input has a size bound, such as a request body, an uploaded file, or a file read from disk, and every string and collection in a schema has a maximum. The read itself enforces the bound: an input of exactly the limit is accepted, and once the read finds more than the limit, it stops and the input is rejected, never truncated and parsed as if it were whole. Reading at most `limit + 1` bytes and rejecting when the extra byte exists is enough; a reader that works in chunks of a fixed maximum size can stop at the first chunk that crosses the limit, but not one that takes chunks of any size a stream hands it. Checking the size after reading the whole input is too late, because the memory is already used. A size check before the read can reject an input early, but it is not the bound, because another program can grow a file between the check and the read.
+- Every input has a size bound, such as a request body, an uploaded file, or a file read from disk, and every string and collection in a schema has a maximum. The read itself enforces the bound: an input of exactly the limit is accepted, and once the read finds more than the limit, it stops and the input is rejected, never truncated and parsed as if it were whole. Reading at most `limit + 1` bytes and rejecting when the extra byte exists is enough. A reader whose chunks have a fixed maximum size can stop at the first chunk that crosses the limit; one that takes chunks of any size a stream hands it must cap each read at the bytes left under `limit + 1`. Checking the size after reading the whole input is too late, because the memory is already used. A size check before the read can reject an input early, but it is not the bound, because another program can grow a file between the check and the read.
 - Files a user can edit by hand are untrusted input too. [Files a user can edit](#files-a-user-can-edit) says how they are read and written.
 - Do not build URLs, paths, or redirects from values a client controls, such as the `Host` or `X-Forwarded-*` headers. A redirect target comes from an allowlist and is compared exactly.
 - Do not build a query, command, or HTML by concatenating input. Use parameters, argument arrays, and escaping by default.
