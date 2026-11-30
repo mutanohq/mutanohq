@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-12
+last_updated: 2026-11-23
 scope: Index of the project documentation.
 ---
 
@@ -50,5 +50,11 @@ The project's overview documents, for example:
 | ----------------------------------- | ---------------------------------------------------------------------- |
 | [Tests](specs/tests.md)             | Test categories, where each lives, and coverage.                       |
 | [Stack tests](specs/stack-tests.md) | The stack's runners, file names, configuration, scripts, and commands. |
+
+## Games
+
+| Game                                   | Contains                                                          |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| [Drift](../games/drift/docs/README.md) | Engine-agnostic design specifications, architecture, and roadmap. |
 
 <!-- The project's own specifications, as a table with the same columns, and any further sections such as guides for the people who use or run what the project ships. -->

@@ -9,6 +9,7 @@ Mutano is home to games, animation, visual novels, movies, and other fun things,
 ## Repository
 
 - `apps/www/`: the public website, `@mutano/www`, built with Astro. It also publishes the brand files at `/brand`.
+- `games/`: stack-agnostic directory for Mutano's games. Each game lives in its own subdirectory and chooses its own stack; currently holds `games/drift/` (`@mutano/drift`, a browser cosmic exploration game built with three.js and Vite).
 - `assets/`: the brand files: logos, icons, social images, the color palette, and fonts. [Assets](docs/assets.md) lists them.
 - `scripts/`: the repository's own scripts, including `pnpm assets`, which generates the logos and icons.
 - `docs/`: the guidelines, specifications, and references the code follows, including the [brand guidelines](docs/guidelines/brand.md).
@@ -21,7 +22,7 @@ pnpm install
 pnpm verify
 ```
 
-`pnpm --filter @mutano/www dev` starts the website locally. `pnpm verify` runs every check CI runs. [Tooling](docs/tooling.md) describes each command.
+`pnpm --filter @mutano/www dev` starts the website locally, and `pnpm --filter @mutano/drift dev` starts Drift. `pnpm verify` runs every check CI runs. [Tooling](docs/tooling.md) describes each command.
 
 ## Documentation
 

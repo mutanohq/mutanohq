@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-09
+last_updated: 2026-11-23
 scope: Setup, how the root scripts are implemented, the TypeScript and Vitest configuration, narrowing a run, and adding a package.
 ---
 
@@ -49,7 +49,7 @@ Setup needs pnpm 10 or later on the `PATH`, installed apart from Node.js, with t
 | `tsconfig.base.json` | The compiler settings every project shares: strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, bundler resolution, and type-checking only (`noEmit`).                                                                                                                                        |
 | `tsconfig.json`      | The solution `tsc -b` builds. It lists projects and holds no files.                                                                                                                                                                                                                                   |
 | `tsconfig.root.json` | The project for code outside the packages: root config files such as `vitest.config.ts`, and `scripts/`, in `.ts` or `.mjs`. Node.js runs these directly, so it checks them by Node's rules: Node.js types, NodeNext resolution, and relative imports with the file's own extension, `.ts` or `.mjs`. |
-| `vitest.config.ts`   | The Vitest projects: the root project for the `.ts` and `.mjs` tests in `scripts/`, and every package and app with a `vitest.config.ts`.                                                                                                                                                              |
+| `vitest.config.ts`   | The Vitest projects: the root project for the `.ts` and `.mjs` tests in `scripts/`, and every package, app, and JS/TS game with a `vitest.config.ts`.                                                                                                                                                 |
 
 ### The empty workspace
 
@@ -75,7 +75,9 @@ oxlint and oxfmt take paths: `pnpm exec oxlint packages/<directory>` and `pnpm e
 
 ## Adding a package
 
-1. Create it under `packages/` (a library) or `apps/` (something deployed or run), with a `package.json` named `@<scope>/<directory>` (the scope every package in the repository shares), `"private": true` unless it is published, `"type": "module"`, and its dependencies as `catalog:` or `workspace:*`. A new third-party version goes in the catalog.
+Games live under `games/` and are stack-agnostic: a TypeScript game opts into the pnpm workspace, root `tsconfig.json` references, and `vitest.config.ts` globs just like an app, while a non-JS game owns its own toolchain and build/test commands inside its directory.
+
+1. Create it under `packages/` (a library), `apps/` (something deployed or run), or `games/` (a JS/TS game), with a `package.json` named `@<scope>/<directory>` (the scope every package in the repository shares), `"private": true` unless it is published, `"type": "module"`, and its dependencies as `catalog:` or `workspace:*`. A new third-party version goes in the catalog.
 2. Give it a `tsconfig.json` that extends `../../tsconfig.base.json`, sets `tsBuildInfoFile` to `./node_modules/.cache/tsconfig.tsbuildinfo`, adds the `lib` and `types` its runtime needs (`"types": ["node"]` and `@types/node` for Node.js code), and includes its `src/`, tests and `vitest.config.ts`.
 3. Add its path to `references` in the root `tsconfig.json`.
 4. Give it a `vitest.config.ts` that names its project (`test: { name: "<directory>" }`). The root configuration picks it up through its glob.

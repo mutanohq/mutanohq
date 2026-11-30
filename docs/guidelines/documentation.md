@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-12
+last_updated: 2026-11-23
 scope: How documentation under `docs/` is structured, maintained, interpreted, and written, including this document.
 ---
 
@@ -134,7 +134,7 @@ A roadmap, when the project keeps one, records durable direction: current focus,
 
 Every document is listed in [`docs/README.md`](../README.md). Adding, moving, or deleting one updates that index in the same change.
 
-<!-- Project-specific additions to the layout: extra folders, where an exception register lives, documentation kept with packages. -->
+Games under `games/<name>/` keep their own stack-agnostic documentation under `games/<name>/docs/`, indexed by `games/<name>/docs/README.md` and linked from root [`docs/README.md`](../README.md).
 
 ## Agent instructions
 
