@@ -1,6 +1,6 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Lighting contrast, ship reflections, starfields and nebulae, planetary surfaces and rings, black-hole visuals, and procedural Web Audio.
 ---
 

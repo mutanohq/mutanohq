@@ -1,6 +1,6 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Core exploration loop, scanning, Discovery Codex, 3D Star Map, milestones and upgrades, saves, and UI flow.
 ---
 

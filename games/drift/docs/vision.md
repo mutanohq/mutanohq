@@ -1,6 +1,6 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Emotional identity, aesthetic direction, core pillars, explicit non-goals, and platform portability for Drift.
 ---
 

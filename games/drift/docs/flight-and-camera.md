@@ -1,6 +1,6 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Travel regimes, flight physics, gravitational approach tension, camera modes, dynamic scale framing, and input separation.
 ---
 

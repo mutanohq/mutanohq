@@ -1,6 +1,6 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Real-scale coordinate system, stack-agnostic universe data boundary, celestial body taxonomy, and universe modes.
 ---
 
@@ -46,6 +46,8 @@ The universe populates five primary categories of celestial objects:
 Each world is defined by a numeric seed (shareable via URL or world export). Space is partitioned into cubic sectors sized per luminosity band so that any body bright enough to resolve on screen is loaded deterministically from `(seed, sector coordinates)`, and planetary systems are generated deterministically from their host star's identifier.
 
 ### Real universe (Phase 3)
+
+Not implemented yet: the game ships only the procedural source until Phase 3 lands.
 
 A second `UniverseSource` implementation models real astronomical space without turning the project into manual data entry:
 

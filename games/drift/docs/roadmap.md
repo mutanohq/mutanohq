@@ -1,12 +1,14 @@
 ---
-status: APPROVED
-last_updated: 2026-11-23
+status: IMPLEMENTED
+last_updated: 2026-11-30
 scope: Phased development roadmap and permanently excluded scope for Drift.
 ---
 
 # Roadmap
 
 Drift evolves through four sequential phases so each milestone produces a playable, testable build rather than half-wired subsystems. Phases carry no calendar dates; each phase completes when its stated outcomes are verified.
+
+Phases 0 to 2 are implemented. Phase 3 is not started.
 
 ## Phase 0 — Foundation and specs
 
