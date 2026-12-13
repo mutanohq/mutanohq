@@ -57,6 +57,7 @@ import {
 } from "./game/storage.ts";
 import { Hud, type HudSignal, type Mode } from "./hud.ts";
 import { Input } from "./input.ts";
+import { ScenePrograms } from "./render/scene-programs.ts";
 import { lightOnShip, type ShipLight, type ShipPlanetBody } from "./render/ship-light.ts";
 import { ShipView } from "./render/ship.ts";
 import { SpaceView } from "./render/view.ts";
@@ -281,6 +282,9 @@ function main(): void {
   const scene = new Scene();
   const view = new SpaceView(scene, currentWorld.seed, NEAR, FAR);
   const composer = new EffectComposer(renderer);
+  const programs = renderer.extensions.has("KHR_parallel_shader_compile")
+    ? new ScenePrograms(view.lens.pass.material)
+    : null;
   const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
   const lensBloom = { strength: 0.34, radius: 0.15, threshold: 1.4 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
@@ -724,6 +728,16 @@ function main(): void {
     }
   };
 
+  // The menu can switch worlds while the GPU compiles. Start the next frame
+  // from the current world without applying the wait as a large flight step.
+  const resumeAfterPreparation = async (ready: Promise<unknown>): Promise<void> => {
+    canvas.setAttribute("aria-busy", "true");
+    await ready;
+    canvas.removeAttribute("aria-busy");
+    last = performance.now();
+    requestAnimationFrame(frame);
+  };
+
   const frame = (): void => {
     const timestamp = performance.now();
     if (dev.paused) {
@@ -1019,6 +1033,11 @@ function main(): void {
     systemPlanets = frameView.systemPlanets;
 
     shipView.updateEnvironment(renderer, light, dt);
+    const preparing = programs?.prepare({ renderer, camera, scene, ship: shipView.scene, target: composer.readBuffer });
+    if (preparing) {
+      void resumeAfterPreparation(preparing);
+      return;
+    }
     Object.assign(bloom, view.lens.pass.enabled ? lensBloom : starBloom);
     composer.render(dt);
 

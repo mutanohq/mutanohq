@@ -11,7 +11,11 @@ const BAKE_TEXEL = (Math.PI / 2 / BAKE_SIZE).toExponential(6);
 // world has two, A and B, and its clouds a third. Needs PLANET_NOISE.
 export const FIELDS = /* glsl */ `
   uniform uint seed;
-  uniform int kind;
+  #ifdef SURFACE_KIND
+    const int kind = SURFACE_KIND;
+  #else
+    uniform int kind;
+  #endif
 
   const float BAKE_TEXEL = ${BAKE_TEXEL};
 
@@ -70,12 +74,16 @@ export const SURFACES = /* glsl */ `
   uniform vec3 c0;
   uniform vec3 c1;
   uniform vec3 c2;
-  uniform float clouds;
+  #if SURFACE_KIND == 0 || SURFACE_KIND == 2
+    uniform float clouds;
+  #else
+    const float clouds = 0.0;
+  #endif
   uniform float clock;
   // The highest the ground rises over the datum, in planet radii; zero for giants.
   uniform float peak;
   // Whether the coarse octaves are read from the cube maps below instead of computed.
-  uniform bool baked;
+  const bool baked = HAS_BAKE;
   uniform samplerCube bakedA;
   uniform samplerCube bakedB;
   uniform samplerCube bakedClouds;
@@ -141,9 +149,13 @@ export const SURFACES = /* glsl */ `
     vec3 f = p - fl;
     float bestHeight = 0.0;
     vec3 bestGrad = vec3(0.0);
-    for (int z = -1; z <= 1; z++) {
-      for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
+    // Centres are inset by 0.18 and radii are at most 0.40. Keep a little
+    // rounding margin beyond the 0.22 cells a crater can cross.
+    ivec3 lo = ivec3(floor(f - 0.23));
+    ivec3 hi = ivec3(floor(f + 0.23));
+    for (int z = lo.z; z <= hi.z; z++) {
+      for (int y = lo.y; y <= hi.y; y++) {
+        for (int x = lo.x; x <= hi.x; x++) {
           ivec3 cell = base + ivec3(x, y, z);
           uvec3 h = pcg3d(uvec3(cell) ^ uvec3(craterSeed, craterSeed ^ 0xa511e9b3u, craterSeed + 0x63d83595u));
           vec3 rnd = vec3(h >> 8u) / 16777215.0;
@@ -198,12 +210,13 @@ export const SURFACES = /* glsl */ `
     float canyon = smoothstep(0.82, 0.98, ridge);
     float elevation = height.x + craters.x * 14.0;
     // Dark basaltic impact maria contrast sharply against pale weathered highland crags.
-    float maria = smoothstep(-0.12, -0.42, height.x);
+    float dust = cloudsAt(n * 93.0 + ridges.yzw * 0.23);
+    float maria = 1.0 - smoothstep(-0.42, -0.12, height.x + (dust - 0.5) * 0.1);
     Surface s;
     vec3 highland = mix(c1, c2, smoothstep(0.18, 0.54, elevation + 0.3 * ridge * ridge));
     vec3 basalt = c0 * 0.42;
     s.albedo = mix(highland, basalt, maria * 0.85);
-    s.albedo *= 0.68 + 0.44 * ridge * ridge - 0.24 * canyon;
+    s.albedo *= 0.48 + 0.4 * dust + 0.44 * ridge * ridge - 0.24 * canyon;
     s.albedo *= clamp(1.0 + craters.x * 22.0, 0.65, 1.32);
     vec3 detail = 3.0 * height.yzw * 0.0055 - 9.0 * sign(ridges.x) * ridges.yzw * 0.0025 + craters.yzw * 0.34;
     s.normal = bumped(n, groundSlope(height, ridges, 3.0) + detail);
@@ -231,12 +244,15 @@ export const SURFACES = /* glsl */ `
     // The coast stays a pixel wide however close the ship is.
     float coast = max(footprint * 2.0 * length(height.yzw), 1e-5);
     float land = smoothstep(-coast, coast, elevation);
-    vec3 deep = c0 * (0.55 + 0.45 * smoothstep(-0.5, 0.0, elevation));
-    vec3 water = mix(deep, c0 * 2.2 + vec3(0.0, 0.03, 0.03), smoothstep(-0.05, 0.0, elevation));
+    float shelf = cloudsAt(n * 87.0 + height.yzw * 0.12);
+    vec3 deep = c0 * (0.32 + 0.36 * height.x + 0.12 * shelf);
+    vec3 water = mix(deep, c0 * 2.15 + vec3(0.0, 0.095, 0.065), smoothstep(-0.047, 0.0, elevation + (shelf - 0.5) * 0.019));
     vec3 ground = mix(c1, c2, smoothstep(0.06, 0.3, elevation));
     // Drier ground in the subtropics, where the air sinks.
-    float dry = smoothstep(0.15, 0.0, abs(abs(n.y) - 0.4) + 0.15 * height.x);
+    float dry = 1.0 - smoothstep(0.0, 0.15, abs(abs(n.y) - 0.4) + 0.15 * height.x);
     ground = mix(ground, c2 * 1.25, dry * 0.6);
+    ground *= 0.66 + 0.6 * shelf;
+    ground = mix(ground, vec3(0.62, 0.54, 0.36), 0.38 * (1.0 - smoothstep(0.0, 0.012, abs(elevation))));
     float ice = smoothstep(0.8, 0.86, abs(n.y) + 0.12 * height.x);
     Surface s;
     s.albedo = mix(mix(water, ground, land), vec3(0.88, 0.92, 0.96), ice);
@@ -250,10 +266,11 @@ export const SURFACES = /* glsl */ `
     vec4 height = surfaceField(0, n, footprint);
     vec4 fractures = surfaceField(1, n, footprint);
     vec4 craters = craterField(n, seed ^ 0x51a9u, footprint);
-    float crack = pow(1.0 - abs(fractures.x), 18.0);
+    float frost = cloudsAt(n * 73.0 + height.yzw * 0.16);
+    float crack = pow(max(0.0, 1.0 - abs(fractures.x + (frost - 0.5) * 0.035)), 18.0);
     Surface s;
     s.albedo = mix(c1, c0, smoothstep(-0.3, 0.3, height.x + craters.x * 8.0));
-    s.albedo = mix(s.albedo, c2, crack * 0.85);
+    s.albedo = mix(s.albedo, c2, crack * 0.85) * (0.79 + 0.42 * frost);
     s.albedo *= clamp(1.0 + craters.x * 12.0, 0.78, 1.18);
     vec3 detail = 3.5 * height.yzw * 0.0022 - 5.0 * sign(fractures.x) * fractures.yzw * 0.0022 + craters.yzw * 0.2;
     s.normal = bumped(n, groundSlope(height, fractures, 2.2) + detail);
@@ -281,9 +298,14 @@ export const SURFACES = /* glsl */ `
     vec3 q = cloudFrame(n);
     vec4 coarse = baked ? textureLod(bakedClouds, q, bakeLod(footprint)) : coarseClouds(q, footprint);
     vec4 cover = coarse + fbmRange(q * 3.0, seed ^ 9u, bakedOctaves(3.0), 16, footprint * 3.0);
-    float density = cloudDensity(cover.x);
-    thickness = smoothstep(0.0, 0.8, density);
-    relief = bumped(n, 0.012 * cover.yzw);
+    vec3 storm = q * 39.0 + 1.3 * cover.yzw;
+    float curl = cloudsAt(storm);
+    float detail = cloudsAt(storm * 3.6 + 2.7 * curl);
+    float fine = 1.0 - smoothstep(0.002, 0.009, footprint);
+    float erosion = (curl - 0.5) * 0.18 + (detail - 0.5) * 0.16 * fine;
+    float density = cloudDensity(cover.x) + erosion;
+    thickness = smoothstep(-0.05, 0.44, density + erosion);
+    relief = bumped(n, 0.027 * cover.yzw);
     return cloudAmount(density);
   }
 

@@ -212,6 +212,7 @@ export const TRANSMITTANCE_FRAGMENT = /* glsl */ `
 // gathered over 64 directions and summed as a geometric series (Hillaire's equations 5 to 9).
 export const MULTI_SCATTERING_FRAGMENT = /* glsl */ `
   ${ATMOSPHERE_PARS}
+  uniform int directionsPerAxis;
   varying vec2 vUv;
   void main() {
     vec2 unit = (vUv * MULTI_SCATTERING_SIZE - 0.5) / (MULTI_SCATTERING_SIZE - 1.0);
@@ -219,14 +220,13 @@ export const MULTI_SCATTERING_FRAGMENT = /* glsl */ `
     float r = groundRadius + max(unit.y * (topRadius - groundRadius), 0.01);
     vec3 o = vec3(0.0, r, 0.0);
     vec3 sun = vec3(sqrt(max(0.0, 1.0 - muSun * muSun)), muSun, 0.0);
-    const int SQRT_DIRECTIONS = 8;
     const int STEPS = 20;
     vec3 secondOrder = vec3(0.0);
     vec3 transfer = vec3(0.0);
-    for (int i = 0; i < SQRT_DIRECTIONS; i++) {
-      for (int j = 0; j < SQRT_DIRECTIONS; j++) {
-        float theta = 6.2831853 * (float(i) + 0.5) / float(SQRT_DIRECTIONS);
-        float cosPhi = 1.0 - 2.0 * (float(j) + 0.5) / float(SQRT_DIRECTIONS);
+    for (int i = 0; i < directionsPerAxis; i++) {
+      for (int j = 0; j < directionsPerAxis; j++) {
+        float theta = 6.2831853 * (float(i) + 0.5) / float(directionsPerAxis);
+        float cosPhi = 1.0 - 2.0 * (float(j) + 0.5) / float(directionsPerAxis);
         float sinPhi = sqrt(max(0.0, 1.0 - cosPhi * cosPhi));
         vec3 d = vec3(cos(theta) * sinPhi, cosPhi, sin(theta) * sinPhi);
         vec2 ground = raySphere(o, d, groundRadius);
@@ -253,7 +253,7 @@ export const MULTI_SCATTERING_FRAGMENT = /* glsl */ `
         }
       }
     }
-    float directions = float(SQRT_DIRECTIONS * SQRT_DIRECTIONS);
+    float directions = float(directionsPerAxis * directionsPerAxis);
     secondOrder /= directions;
     transfer /= directions;
     gl_FragColor = vec4(secondOrder / (1.0 - min(transfer, vec3(0.99))), 1.0);

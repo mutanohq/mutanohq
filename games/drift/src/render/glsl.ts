@@ -22,8 +22,7 @@ export const NOISE = /* glsl */ `
   float fbm(vec3 p, int octaves) {
     float sum = 0.0;
     float amplitude = 0.5;
-    for (int i = 0; i < 8; i++) {
-      if (i >= octaves) break;
+    for (int i = 0; i < octaves; i++) {
       sum += amplitude * noise3(p);
       p = p * 2.03 + vec3(17.1, 3.7, 9.2);
       amplitude *= 0.5;

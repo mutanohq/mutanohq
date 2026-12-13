@@ -127,6 +127,28 @@ kbd {
   cursor: crosshair;
 }
 
+#preparing-view {
+  display: none;
+  position: fixed;
+  inset: auto 0 5vh;
+  z-index: 25;
+  text-align: center;
+  color: var(--ink-dim);
+  font: 400 13px var(--font-ui);
+  pointer-events: none;
+}
+
+#view[aria-busy] + #preparing-view {
+  display: block;
+  animation: preparing-view 300ms ease-out 250ms backwards;
+}
+
+@keyframes preparing-view {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ==========================================================================
    CANOPY HUD (Preserved curved spaceflight geometry, Jost/Marcellus type)
    ========================================================================== */

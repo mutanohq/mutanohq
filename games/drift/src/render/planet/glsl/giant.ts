@@ -4,7 +4,7 @@ import { JETS, VORTICES } from "../params.ts";
 // its slope the jets that shear the clouds. Turbulence is carried along by those jets and by a curl-noise flow,
 // and two copies of it, laid down half a cycle apart, are cross-faded so the shear never tears it apart
 // (Neyret, "Advected Textures", SCA 2003). Vortices swirl it and tint their ovals. Needs SURFACES and
-// PLANET_NOISE.
+// PLANET_NOISE, plus TURBULENCE for the high clouds.
 export const GIANT = /* glsl */ `
   uniform vec3 jets[${JETS}];
   uniform vec4 vortices[${VORTICES}];
@@ -67,7 +67,11 @@ export const GIANT = /* glsl */ `
     }
     // Stretched east to west, the way jets draw clouds into streaks.
     vec3 streaked = vec3(q.x, q.y * 5.0, q.z);
-    return fbm(streaked * 5.0, layer, 16, footprint * 25.0).x;
+    float flow = fbm(streaked * 5.0, layer, 16, footprint * 25.0).x;
+    // Carry the thin, high clouds with the same jets and storms as the belts.
+    float wisps = cloudsAt(streaked * 21.0 + flow * 3.0);
+    float curls = cloudsAt(streaked * 67.0 + wisps * 3.0);
+    return flow + (0.42 * wisps + 0.23 * curls - 0.325) * (1.0 - smoothstep(0.004, 0.025, footprint));
   }
 
   vec3 giantAlbedo(vec3 n, float footprint) {
@@ -93,10 +97,10 @@ export const GIANT = /* glsl */ `
     float unused;
     float profile = bandProfile(latitude + 0.12 * turbulence, unused);
     float zone = smoothstep(-0.4, 0.4, profile * bandContrast * 2.0 + 0.5 * turbulence);
-    vec3 albedo = mix(c1 * 0.8, c0, zone);
+    vec3 albedo = mix(c1 * 0.58, c0 * 1.07, zone);
     // Pale filaments where the turbulence folds, as in Juno's close-ups.
-    albedo = mix(albedo, c2, pow(1.0 - abs(turbulence), 8.0) * 0.35);
-    albedo *= 0.85 + 0.35 * turbulence;
+    albedo = mix(albedo, c2, pow(max(0.0, 1.0 - abs(turbulence)), 8.0) * 0.49);
+    albedo *= 0.88 + 0.52 * turbulence;
 
     for (int i = 0; i < ${VORTICES}; i++) {
       float radius = vortices[i].z;
