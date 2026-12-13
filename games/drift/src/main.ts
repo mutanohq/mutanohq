@@ -82,7 +82,7 @@ const AIM_CONE = 0.2;
 const LINGER = 45;
 const SURVEY_INTERVAL = 0.25;
 const AUTOPILOT_TURN = 1.6;
-const MAX_SHAKE_ANGLE = 0.018;
+const MAX_SHAKE_ANGLE = 0.003;
 const HINT_SECONDS = 16;
 const AUTOSAVE_INTERVAL = 5;
 const SCAN_COSINE_LIMIT = Math.cos(0.42);
@@ -284,7 +284,7 @@ function main(): void {
     ? new ScenePrograms(view.lens.pass.material)
     : null;
   const starBloom = { strength: 0.32, radius: 0.22, threshold: 1.85 };
-  const lensBloom = { strength: 0.34, radius: 0.15, threshold: 1.4 };
+  const lensBloom = { strength: 0.16, radius: 0.42, threshold: 1.85 };
   const bloom = new UnrealBloomPass(new Vector2(1, 1), starBloom.strength, starBloom.radius, starBloom.threshold);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(view.lens.pass);
@@ -330,8 +330,7 @@ function main(): void {
   let wasBoosting = false;
   let prevSpeed = 0;
   let warpShock = 0;
-  const REVEAL_SECONDS = 7.2;
-  let blackHoleReveal = { active: false, elapsed: 0 };
+  let revealState: { readonly fog: number; readonly clear: number } | undefined;
   let throttle = 0;
   let hudHidden = false;
   let angularVelocity = ZERO_ANGULAR_VELOCITY;
@@ -408,11 +407,7 @@ function main(): void {
     if (!target || warp.active) {
       return false;
     }
-    const started = warp.start(ship.position, target, time);
-    if (started) {
-      blackHoleReveal = { active: false, elapsed: 0 };
-    }
-    return started;
+    return warp.start(ship.position, target, time);
   };
 
   const plotBody = (body: Body, action: "plot" | "fly" | "jump"): void => {
@@ -464,7 +459,7 @@ function main(): void {
     universe = new Universe(currentWorld.seed);
     wanderRandom = createRandom(currentWorld.seed ^ 0x5eed);
     warp.cancel();
-    blackHoleReveal = { active: false, elapsed: 0 };
+    revealState = undefined;
     scanner.reset();
     mode = "manual";
     manualGear = "normal";
@@ -822,7 +817,6 @@ function main(): void {
       }
     }
 
-    const warpTargetKind = warp.target?.kind ?? null;
     const warpStep = overlays.isBlocking
       ? {
           phase: warp.phase,
@@ -835,9 +829,10 @@ function main(): void {
           speed: 0,
           justLaunched: false,
           justExitedTransit: false,
+          shroud: revealState,
           finished: false,
         }
-      : warp.step(dt, ship.position, bonuses.warpSpeedMultiplier);
+      : warp.step(ship.position, { dt, time, speedMultiplier: bonuses.warpSpeedMultiplier });
     const nearestClearance = driveClearance(
       universe,
       ship.position,
@@ -861,35 +856,9 @@ function main(): void {
       }
       if (warpStep.justExitedTransit) {
         soundscape.playWarpBoom();
-        if (warpTargetKind === "black-hole") {
-          blackHoleReveal = { active: true, elapsed: 0 };
-        }
       }
     }
-    let revealState: { readonly fog: number; readonly clear: number } | undefined;
-    if (!overlays.isBlocking) {
-      if (
-        warpStep.active &&
-        warpTargetKind === "black-hole" &&
-        warpStep.phase === "transit" &&
-        warpStep.progress > 0.58
-      ) {
-        const u = Math.min(1, Math.max(0, (warpStep.progress - 0.58) / 0.42));
-        revealState = { fog: u * u * (3 - 2 * u), clear: 0 };
-      } else if (blackHoleReveal.active) {
-        if (!warpStep.justExitedTransit) {
-          blackHoleReveal.elapsed += dt;
-        }
-        const u = Math.min(1, blackHoleReveal.elapsed / REVEAL_SECONDS);
-        const clear = u * u * (3 - 2 * u);
-        const fade = Math.min(1, Math.max(0, (u - 0.72) / 0.28));
-        const fog = 1 - fade * fade * (3 - 2 * fade);
-        revealState = { fog, clear };
-        if (blackHoleReveal.elapsed >= REVEAL_SECONDS) {
-          blackHoleReveal.active = false;
-        }
-      }
-    }
+    revealState = warpStep.shroud;
     warpShock = Math.max(0, warpShock - dt / 0.38);
     driveEnv = overlays.isBlocking
       ? driveEnv
@@ -946,7 +915,11 @@ function main(): void {
           } else {
             upVector.set(0, 1, 0).applyQuaternion(orientation);
           }
-          orientation.slerp(lookRotation(warpStep.look, upVector), 1 - Math.exp(-3.2 * dt));
+          const attitude = lookRotation(warpStep.look, upVector);
+          // A destination behind the ship or a tilted disk can require a
+          // half-turn. Cap the initial swing, then ease into alignment.
+          const stepAngle = orientation.angleTo(attitude) * (1 - Math.exp(-3.2 * dt));
+          orientation.rotateTowards(attitude, Math.min(1.9 * dt, stepAngle));
         }
         if (warpStep.position) {
           ship.position = warpStep.position;
@@ -982,7 +955,7 @@ function main(): void {
           settings.blackHolePull &&
           nearestHole &&
           nearestHole.radii < PULL_CUTOFF_RADII &&
-          !(mode === "autopilot" && arrived)
+          !(mode !== "manual" && arrived && target?.id === nearestHole.body.id)
         ) {
           const hole = nearestHole.body;
           const offset = offsetTo(ship.position, hole.ly);

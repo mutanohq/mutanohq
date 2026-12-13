@@ -46,6 +46,10 @@ Planetary close-ups must sustain scrutiny from thousands of kilometres down to o
 
 Black holes are Drift's defining emotional set piece and must feel violently luminous and deeply unsettling:
 
+Starlight stretches during charge and fades as the ship slows. During a jump to a black hole, faint wisps build from the start of transit. Dense strands hide the stars first, with gaps closing as the ship enters the cloud. Backlighting picks out the disk through those gaps as they reopen, then the last wisps recede to expose the shadow and the bright arcs. The reveal follows the exit glide so an upgraded drive still finishes the sequence at arrival. Interrupting transit lets the streaks and dust fade from their current intensity.
+
+Lensing follows the observer. Seen nearly edge-on, the far side of the disk appears above and below the shadow. Looking down the disk axis brings the arcs together into a ring. The inner gas streams faster than the outer clouds, and its folds change the brightness along the arcs. Bare holes retain a cold, faint rim without the hot disk.
+
 - **Absolute horizon void:** Inside the shadow boundary, zero light escapes into obsidian darkness; the surrounding photon sphere forms a needle-sharp golden hairline separated by a dark smoky gap from the inner plasma disk.
 - **Interstellar two-zone accretion disk:** Disks sit nearly galactic-horizontal with a subtle tilt so every encounter opens across a razor-sharp horizontal cut with sweeping upper and lower gravitationally lensed arches. An incandescent copper-amber-cream inner plasma core transitions outward into cool dark-to-silver stormy mist clouds, with mass-independent Keplerian orbital streaming keeping rings visibly alive.
 - **Dark interstellar cloud shroud & wide lensing:** Curved-space ray integration bends distant stars, nebulae, and the galactic band around the shadow; Hyperdrive and high-speed approaches unveil black holes from dark light-blocking dust clouds that break into silver-grey smoky wisps and amber rim scatter as the blazing arches emerge.

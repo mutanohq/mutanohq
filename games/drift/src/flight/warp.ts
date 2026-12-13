@@ -1,18 +1,20 @@
 import type { Body } from "../universe/describe.ts";
-import { type Position, translate, type Vec3 } from "../universe/position.ts";
+import { planetOffset } from "../universe/planets.ts";
+import { type Position, positionAt, translate, type Vec3 } from "../universe/position.ts";
 import { LIGHT_YEAR } from "../universe/units.ts";
 import { offsetOf, viewingDistance } from "./reach.ts";
 
 export type WarpPhase = "idle" | "charge" | "transit" | "exit";
 
 export const CHARGE_SECONDS = 2.1;
-export const TRANSIT_SECONDS = 2.0;
-export const EXIT_SECONDS = 3.2;
-export const BLACK_HOLE_EXIT_SECONDS = 4.2;
+export const TRANSIT_SECONDS = 3.3;
+export const EXIT_SECONDS = 3.9;
+export const BLACK_HOLE_EXIT_SECONDS = 6.6;
 const CANCEL_EXIT_SECONDS = 0.8;
 export const MIN_WARP_DISTANCE = 0.02 * LIGHT_YEAR;
 
 export interface WarpStep {
+  readonly shroud?: { readonly fog: number; readonly clear: number };
   readonly phase: WarpPhase;
   readonly active: boolean;
   readonly position: Position | null;
@@ -108,14 +110,8 @@ function slerpDirection(from: Vec3, to: Vec3, t: number): Vec3 {
 }
 
 function standoffFor(target: Body): number {
-  if (target.kind === "black-hole") {
-    return 10 * target.radius;
-  }
   if (target.kind === "nebula") {
     return 1.2 * target.radius;
-  }
-  if (target.kind === "star") {
-    return Math.max(viewingDistance(target), 6 * target.radius);
   }
   return viewingDistance(target);
 }
@@ -139,13 +135,13 @@ function dropDistanceFor(target: Body, finalStandoff: number, totalDistance: num
   let raw: number;
   switch (target.kind) {
     case "star":
-      raw = Math.max(finalStandoff * 14, 180 * scale);
+      raw = 28 * scale;
       break;
     case "planet":
-      raw = Math.max(finalStandoff * 16, 160 * scale);
+      raw = 18 * scale;
       break;
     case "black-hole":
-      raw = Math.max(finalStandoff * 14, 240 * target.radius);
+      raw = 48 * target.radius;
       break;
     case "nebula":
       raw = Math.max(finalStandoff * 6, 12 * scale);
@@ -169,22 +165,30 @@ function arrivalFrame(target: Body, startAxis: Vec3): { readonly finalAxis: Vec3
     }
     const horiz = normalized(proj);
     const finalAxis = normalized([
-      horiz[0] + normal[0] * 0.038,
-      horiz[1] + normal[1] * 0.038,
-      horiz[2] + normal[2] * 0.038,
+      horiz[0] + normal[0] * 0.023,
+      horiz[1] + normal[1] * 0.023,
+      horiz[2] + normal[2] * 0.023,
     ]);
     const look: Vec3 = [-finalAxis[0], -finalAxis[1], -finalAxis[2]];
     const side = normalized(cross(look, normal));
     const camUp = normalized(cross(side, look));
     return {
       finalAxis,
-      arrivalUp: rotateAroundAxis(camUp, look, 0.045),
+      arrivalUp: rotateAroundAxis(camUp, look, 0.017),
     };
   }
   return { finalAxis: startAxis, arrivalUp: null };
 }
 
-// Computes the arrival point in the outskirts of `target` along the resolved approach axis.
+// Reconstruct the centre locally. Adding an interstellar offset loses kilometres at stellar-mass holes.
+function centreOf(target: Body, time: number): Position {
+  if (target.kind === "planet") {
+    return translate(positionAt(target.star.ly), planetOffset(target, time));
+  }
+  const centre = positionAt(target.ly);
+  return target.kind === "nebula" ? translate(centre, target.localOffset) : centre;
+}
+
 export function warpDestination(start: Position, target: Body, time: number): Position | null {
   const offset = offsetOf(target, start, time);
   const distance = Math.hypot(offset[0], offset[1], offset[2]);
@@ -197,7 +201,7 @@ export function warpDestination(start: Position, target: Body, time: number): Po
   }
   const startAxis = normalized([-offset[0], -offset[1], -offset[2]]);
   const { finalAxis } = arrivalFrame(target, startAxis);
-  const targetCenter = translate(start, offset);
+  const targetCenter = centreOf(target, time);
   return translate(targetCenter, [
     finalAxis[0] * finalStandoff,
     finalAxis[1] * finalStandoff,
@@ -205,10 +209,14 @@ export function warpDestination(start: Position, target: Body, time: number): Po
   ]);
 }
 
+function transitStretch(progress: number): number {
+  return 0.16 + 0.84 * smoothstep(progress / 0.28) - 0.42 * smoothstep((progress - 0.3) / 0.7);
+}
+
 interface ActiveWarp {
   phase: Exclude<WarpPhase, "idle">;
   elapsed: number;
-  cancelled: boolean;
+  cancelledAt: number | null;
   targetCenter: Position;
   startAxis: Vec3;
   finalAxis: Vec3;
@@ -245,7 +253,7 @@ export class WarpDrive {
     if (totalDistance < MIN_WARP_DISTANCE || totalDistance <= finalStandoff) {
       return false;
     }
-    const targetCenter = translate(start, offset);
+    const targetCenter = centreOf(target, time);
     const startAxis = normalized([-offset[0], -offset[1], -offset[2]]);
     const { finalAxis, arrivalUp } = arrivalFrame(target, startAxis);
     const dropDistance = dropDistanceFor(target, finalStandoff, totalDistance);
@@ -253,7 +261,7 @@ export class WarpDrive {
     this.#state = {
       phase: "charge",
       elapsed: 0,
-      cancelled: false,
+      cancelledAt: null,
       targetCenter,
       startAxis,
       finalAxis,
@@ -277,18 +285,33 @@ export class WarpDrive {
     if (s.phase === "charge") {
       this.#state = null;
     } else if (s.phase === "transit") {
+      s.cancelledAt = s.elapsed / TRANSIT_SECONDS;
       s.phase = "exit";
       s.elapsed = 0;
-      s.cancelled = true;
     }
   }
 
-  step(dt: number, currentPosition: Position, speedMultiplier = 1): WarpStep {
+  step(
+    currentPosition: Position,
+    {
+      dt,
+      time,
+      speedMultiplier = 1,
+    }: {
+      dt: number;
+      time: number;
+      speedMultiplier?: number;
+    },
+  ): WarpStep {
     const s = this.#state;
     if (!s) {
       return IDLE_STEP;
     }
     const rate = Math.max(0.5, speedMultiplier);
+    const approachingHole = s.target.kind === "black-hole";
+    if (s.target.kind === "planet") {
+      s.targetCenter = centreOf(s.target, time);
+    }
     s.elapsed += dt * rate;
     s.lastPosition = currentPosition;
 
@@ -312,7 +335,7 @@ export class WarpDrive {
           look: initialLook,
           up: null,
           progress: 0,
-          stretch: 1.0,
+          stretch: 0.16,
           speed: 0,
           justLaunched: true,
           justExitedTransit: false,
@@ -327,7 +350,7 @@ export class WarpDrive {
         look: initialLook,
         up: null,
         progress,
-        stretch: 0.06 * progress * progress,
+        stretch: 0.16 * smoothstep(progress),
         speed: 0,
         justLaunched: false,
         justExitedTransit: false,
@@ -338,8 +361,11 @@ export class WarpDrive {
     if (s.phase === "transit") {
       const progress = clamp01(s.elapsed / TRANSIT_SECONDS);
       const inv = 1 - progress;
-      const eased = 1 - inv ** 1.85;
-      const d = Math.exp(s.logStart + (s.logDrop - s.logStart) * eased);
+      // Cubic Hermite in log distance. Launch at rest and match the exit
+      // glide's incoming speed instead of coming to a second stop.
+      const span = s.logStart - s.logDrop;
+      const endSlope = Math.min(3 * span, ((s.logDrop - s.logFinal) * 2.5 * TRANSIT_SECONDS) / s.exitDuration);
+      const d = Math.exp(s.logStart - span * smoothstep(progress) + endSlope * progress * progress * inv);
       const axis = slerpDirection(s.startAxis, s.finalAxis, smoothstep(progress / 0.65));
       const look: Vec3 = [-axis[0], -axis[1], -axis[2]];
       const up = progress > 0.25 ? s.arrivalUp : null;
@@ -361,11 +387,12 @@ export class WarpDrive {
           speed: d * dLogDt * rate,
           justLaunched: false,
           justExitedTransit: true,
+          shroud: approachingHole ? { fog: 1, clear: 0 } : undefined,
           finished: false,
         };
       }
 
-      const dLogDt = ((s.logStart - s.logDrop) * 1.85 * inv ** 0.85) / TRANSIT_SECONDS;
+      const dLogDt = (6 * span * progress * inv + endSlope * progress * (3 * progress - 2)) / TRANSIT_SECONDS;
       return {
         phase: "transit",
         active: true,
@@ -373,7 +400,8 @@ export class WarpDrive {
         look,
         up,
         progress,
-        stretch: 0.58 + 0.42 * inv ** 0.75,
+        stretch: transitStretch(progress),
+        shroud: approachingHole ? { fog: smoothstep(progress), clear: 0 } : undefined,
         speed: d * dLogDt * rate,
         justLaunched: false,
         justExitedTransit: false,
@@ -381,9 +409,9 @@ export class WarpDrive {
       };
     }
 
-    if (s.cancelled) {
+    if (s.cancelledAt !== null) {
       const progress = clamp01(s.elapsed / CANCEL_EXIT_SECONDS);
-      const stretch = 0.58 * (1 - smoothstep(progress));
+      const fade = 1 - smoothstep(progress);
       if (progress >= 1) {
         const stoppedAt = s.lastPosition;
         this.#state = null;
@@ -408,7 +436,8 @@ export class WarpDrive {
         look: finalLook,
         up: null,
         progress,
-        stretch,
+        stretch: transitStretch(s.cancelledAt) * fade,
+        shroud: approachingHole ? { fog: smoothstep(s.cancelledAt) * fade, clear: 0 } : undefined,
         speed: 0,
         justLaunched: false,
         justExitedTransit: false,
@@ -449,10 +478,12 @@ export class WarpDrive {
       };
     }
 
+    const clear = smoothstep((progress - 0.4) / 0.6);
     return {
       phase: "exit",
       active: true,
       position,
+      shroud: approachingHole ? { fog: 1 - clear, clear } : undefined,
       look: finalLook,
       up: s.arrivalUp,
       progress,

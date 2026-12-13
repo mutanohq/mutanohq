@@ -1,125 +1,111 @@
 import {
   AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
-  LineBasicMaterial,
-  LineSegments,
-  Quaternion,
+  DoubleSide,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  PlaneGeometry,
+  ShaderMaterial,
   Vector3,
 } from "three";
 
 import type { Vec3 } from "../universe/position.ts";
 import { createRandom } from "../universe/random.ts";
 
-const INNER_STREAKS = 360;
-const OUTER_STREAKS = 360;
-const STREAK_COUNT = INNER_STREAKS + OUTER_STREAKS;
-const CYLINDER_LENGTH = 560;
+const STREAKS = 960;
+const FORWARD = new Vector3(0, 0, -1);
 
-const PALETTE: readonly Vec3[] = [
-  [0.72, 0.88, 1.0],
-  [0.95, 0.96, 1.0],
-  [1.0, 0.88, 0.72],
-  [0.64, 0.78, 1.0],
-];
-
-// Two-shell spectral starlight tunnel aligned along the interstellar warp or Supercruise axis.
+// A moving column of luminous dust. Each quad follows its own projected path,
+// with a narrow core and fading wings that soften subpixel motion.
 export class WarpEffect {
-  readonly object: LineSegments;
-  readonly #seeds: Float32Array;
-  readonly #positions: Float32Array;
-  readonly #geometry: BufferGeometry;
-  readonly #material: LineBasicMaterial;
-  readonly #forward = new Vector3(0, 0, -1);
-  readonly #dir = new Vector3();
-  readonly #quat = new Quaternion();
+  readonly object: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  readonly #direction = new Vector3();
+  readonly #travel = { value: 0 };
+  readonly #intensity = { value: 0 };
+  readonly #pixelAngle = { value: 0 };
 
   constructor(seed: number) {
     const rand = createRandom(seed ^ 0x42a9);
-    this.#seeds = new Float32Array(STREAK_COUNT * 4);
-    this.#positions = new Float32Array(STREAK_COUNT * 6);
-    const colors = new Float32Array(STREAK_COUNT * 6);
-
-    for (let i = 0; i < STREAK_COUNT; i++) {
-      const inner = i < INNER_STREAKS;
-      const minR = inner ? 15 : 68;
-      const maxR = inner ? 68 : 175;
+    const samples = new Float32Array(STREAKS * 4);
+    for (let i = 0; i < STREAKS; i++) {
       const angle = rand() * Math.PI * 2;
-      const radius = minR + (maxR - minR) * Math.sqrt(rand());
-      const z = (rand() - 0.5) * CYLINDER_LENGTH;
-      const speed = (inner ? 0.95 : 0.5) + 0.75 * rand();
-      this.#seeds[i * 4] = Math.cos(angle) * radius;
-      this.#seeds[i * 4 + 1] = Math.sin(angle) * radius;
-      this.#seeds[i * 4 + 2] = z;
-      this.#seeds[i * 4 + 3] = speed;
-
-      const tint = PALETTE[Math.floor(rand() * PALETTE.length)]!;
-      const headShade = inner ? 0.95 : 0.72;
-      const tailShade = inner ? 0.35 : 0.18;
-      const ci = i * 6;
-      colors[ci] = tint[0] * headShade;
-      colors[ci + 1] = tint[1] * headShade;
-      colors[ci + 2] = tint[2] * headShade;
-      colors[ci + 3] = tint[0] * tailShade;
-      colors[ci + 4] = tint[1] * tailShade;
-      colors[ci + 5] = tint[2] * tailShade;
+      const radius = 18 + 168 * Math.sqrt(rand());
+      samples.set([Math.cos(angle) * radius, Math.sin(angle) * radius, rand(), rand()], i * 4);
     }
-    this.#geometry = new BufferGeometry();
-    this.#geometry.setAttribute("position", new BufferAttribute(this.#positions, 3));
-    this.#geometry.setAttribute("color", new BufferAttribute(colors, 3));
-    this.#material = new LineBasicMaterial({
-      vertexColors: true,
+    const plane = new PlaneGeometry(2, 2);
+    const geometry = new InstancedBufferGeometry();
+    geometry.setIndex(plane.index);
+    geometry.setAttribute("position", plane.getAttribute("position"));
+    geometry.setAttribute("particle", new InstancedBufferAttribute(samples, 4));
+    // Keep this mesh available for startup compilation, even while idle.
+    geometry.instanceCount = 0;
+    const material = new ShaderMaterial({
       transparent: true,
-      opacity: 0,
       blending: AdditiveBlending,
       depthWrite: false,
+      depthTest: false,
+      side: DoubleSide,
+      uniforms: { travel: this.#travel, intensity: this.#intensity, pixelAngle: this.#pixelAngle },
+      vertexShader: /* glsl */ `
+        attribute vec4 particle;
+        uniform float travel;
+        uniform float intensity;
+        uniform float pixelAngle;
+        varying vec2 local;
+        varying vec3 energy;
+        void main() {
+          float speed = 0.65 + 0.75 * particle.w;
+          float life = fract(particle.z + travel * speed);
+          float head = 360.0 * life - 344.0;
+          float along = 0.5 + 0.5 * position.y;
+          float tail = (4.0 + 110.0 * intensity * intensity) * speed;
+          vec2 side = normalize(vec2(-particle.y, particle.x));
+          float width = (0.22 + 0.52 * particle.w) * (0.4 + 0.6 * along);
+          float z = head - tail * (1.0 - along);
+          // A subpixel core breaks into dots as it moves diagonally. Spread
+          // its energy over a wider footprint at the far end of the trail.
+          float extent = max(width, -z * pixelAngle * 3.5);
+          vec3 p = vec3(particle.xy + side * extent * position.x, z);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          local = vec2(position.x, along);
+          float fade = smoothstep(0.0, 0.26, life) * (1.0 - smoothstep(0.82, 1.0, life));
+          vec3 tint = mix(vec3(0.36, 0.56, 1.0), vec3(1.0, 0.84, 0.64), particle.z * particle.z);
+          energy = tint * intensity * fade * (0.09 + 1.25 * pow(particle.w, 6.0)) * width / extent;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec2 local;
+        varying vec3 energy;
+        void main() {
+          float x2 = local.x * local.x;
+          float profile = exp(-14.0 * x2) + 0.12 * exp(-3.0 * x2);
+          float trail = local.y * local.y * (1.0 - smoothstep(0.84, 1.0, local.y));
+          gl_FragColor = vec4(energy * profile * trail, 1.0);
+        }
+      `,
     });
-    this.object = new LineSegments(this.#geometry, this.#material);
+    material.forceSinglePass = true;
+    this.object = new Mesh(geometry, material);
     this.object.frustumCulled = false;
-    this.object.visible = false;
   }
 
-  update(stretch: number, supercruiseLevel: number, direction: Vec3 | null, clock: number): void {
-    const cruiseStreak = supercruiseLevel > 0.35 ? ((supercruiseLevel - 0.35) / 0.65) * 0.28 : 0;
-    const intensity = Math.max(stretch, cruiseStreak);
-    if (intensity <= 0.002 || !direction) {
-      this.object.visible = false;
+  update(input: {
+    stretch: number;
+    supercruiseLevel: number;
+    direction: Vec3 | null | undefined;
+    dt: number;
+    pixelAngle: number;
+  }): void {
+    const intensity = Math.max(input.stretch, (input.supercruiseLevel - 0.35) * 0.4);
+    if (intensity <= 0.002 || !input.direction) {
+      this.object.geometry.instanceCount = 0;
       return;
     }
-    this.object.visible = true;
-    this.#dir.set(direction[0], direction[1], direction[2]).normalize();
-    this.#quat.setFromUnitVectors(this.#forward, this.#dir);
-    this.object.quaternion.copy(this.#quat);
-
-    const streakLen = 6 + 175 * intensity;
-    const travel = clock * (220 + 2100 * intensity);
-    this.#material.opacity = Math.min(0.88, intensity * 0.95);
-    const activeCount = stretch > 0.02 ? STREAK_COUNT : Math.floor(INNER_STREAKS * 0.5) + OUTER_STREAKS;
-    for (let i = 0; i < STREAK_COUNT; i++) {
-      const idx = i * 6;
-      if (i < INNER_STREAKS && i >= activeCount && stretch <= 0.02) {
-        this.#positions[idx] = 0;
-        this.#positions[idx + 1] = 0;
-        this.#positions[idx + 2] = 1e4;
-        this.#positions[idx + 3] = 0;
-        this.#positions[idx + 4] = 0;
-        this.#positions[idx + 5] = 1e4;
-        continue;
-      }
-      const x = this.#seeds[i * 4]!;
-      const y = this.#seeds[i * 4 + 1]!;
-      const baseZ = this.#seeds[i * 4 + 2]!;
-      const speed = this.#seeds[i * 4 + 3]!;
-      // Move streaks from ahead (-Z) toward behind (+Z).
-      const z =
-        ((((baseZ + travel * speed) % CYLINDER_LENGTH) + CYLINDER_LENGTH) % CYLINDER_LENGTH) - CYLINDER_LENGTH * 0.5;
-      this.#positions[idx] = x;
-      this.#positions[idx + 1] = y;
-      this.#positions[idx + 2] = z;
-      this.#positions[idx + 3] = x;
-      this.#positions[idx + 4] = y;
-      this.#positions[idx + 5] = z + streakLen * speed;
-    }
-    (this.#geometry.getAttribute("position") as BufferAttribute).needsUpdate = true;
+    this.object.geometry.instanceCount = STREAKS;
+    this.object.quaternion.setFromUnitVectors(FORWARD, this.#direction.fromArray(input.direction).normalize());
+    // Integrate speed so a change in throttle never jumps particles ahead or reverses them.
+    this.#travel.value += input.dt * (0.15 + 1.8 * intensity);
+    this.#intensity.value = intensity;
+    this.#pixelAngle.value = input.pixelAngle;
   }
 }

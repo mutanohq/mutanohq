@@ -90,7 +90,7 @@ export function devPlacement(
     if (!hole) {
       throw new Error(`place: no ${kind === "hole" ? "black hole with a disk" : "bare black hole"} in reach`);
     }
-    const tilt = positiveNumber(second, 0.038);
+    const tilt = positiveNumber(second, 0.023);
     const normal = normalized(hole.disk?.normal ?? [0, 1, 0]);
     // A direction strictly orthogonal in the disk plane, then lifted toward the normal by `tilt`.
     const ref: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
@@ -103,7 +103,7 @@ export function devPlacement(
       positionAt(hole.ly),
       direction,
       positiveNumber(first, 10) * hole.radius,
-      rotateAroundAxis(camUp, look, 0.045),
+      rotateAroundAxis(camUp, look, 0.017),
     );
   }
 

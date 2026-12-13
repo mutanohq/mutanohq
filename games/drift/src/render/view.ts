@@ -120,7 +120,7 @@ export class SpaceView {
     const points = this.#points;
     points.setDimFactor(1 - 0.55 * Math.min(1, stretch));
     points.begin();
-    this.#warp.update(stretch, supercruiseLevel, options.warpDirection ?? null, options.clock);
+    this.#warp.update({ stretch, supercruiseLevel, direction: options.warpDirection, dt: options.dt, pixelAngle });
 
     let maxAngularRadius = 0;
     const resolvedStars: (ResolvedStar & { pixels: number })[] = [];
@@ -260,7 +260,7 @@ export class SpaceView {
     });
 
     const dread = blackHoleDread(nearestRadii);
-    const ambientMist = 0.24 * smoothstep(220, 95, nearestRadii) * smoothstep(18, 32, nearestRadii);
+    const ambientMist = 0.8 * smoothstep(220, 95, nearestRadii) * smoothstep(11, 32, nearestRadii);
     const drawnHole = this.lens.update({
       renderer: options.renderer,
       scene: this.scene,

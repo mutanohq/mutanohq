@@ -18,6 +18,8 @@ Travel is organized into three intuitive spacecraft gears rather than a raw scie
 
 In manual Pulse flight, holding the nose within four degrees of a visible star or planet gently corrects the course. Local worlds take priority over distant stars. Steering overrides the correction, which releases once the approaching body spans about nine degrees. Guidance leaves the target selection and throttle alone.
 
+At standard drive speed a jump charges for 2.1 seconds and crosses space in 3.3 seconds. The closing speed carries into a 3.9-second glide, extended to 6.6 seconds for a black hole so the dust has about four seconds to clear.
+
 - **Reversed alternative — manual exponential `m/s` throttle (`10 m/s` to `10,000 ly/s`):** Playtesting proved a raw exponent slider leaves pilots trapped crawling at `500 m/s` across millions of kilometres or fighting a speed governor that stops them far outside a planet. Altitude-scaled throttle and Pulse Drive eliminate speed-slider guesswork completely.
 
 ## Smooth damped flight physics
