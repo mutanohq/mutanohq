@@ -27,15 +27,16 @@ import {
   nextManualGear,
   stepDriveEnvelope,
   stepThrottlePercent,
-  SUPERCRUISE_CLEARANCE,
 } from "./flight/regimes.ts";
 import { moveShip, type Ship } from "./flight/ship.ts";
 import { stepSteering, ZERO_ANGULAR_VELOCITY } from "./flight/steering.ts";
 import {
   bodiesInSight,
   carriage,
-  nearestSurfaceClearance,
+  driveClearance,
+  isOccluded,
   obstaclesAround,
+  pulseGuide,
   targetAtAim,
 } from "./flight/surroundings.ts";
 import { blackHoleDread, PULL_CUTOFF_RADII, pullOf } from "./flight/tides.ts";
@@ -70,6 +71,7 @@ import { planetOffset } from "./universe/planets.ts";
 import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import { createRandom } from "./universe/random.ts";
 import type { UniverseSource } from "./universe/source.ts";
+import { localStars, nearestStars } from "./universe/star-search.ts";
 import { LIGHT_YEAR } from "./universe/units.ts";
 import { SYSTEM_RANGE, Universe } from "./universe/universe.ts";
 
@@ -116,8 +118,7 @@ function terminatorDirection(toStar: Vec3): Vec3 {
 function startingPoint(universe: UniverseSource, time: number): { ship: Ship; facing: Vec3 } {
   const origin = positionAt([0.5, 0.5, 0.5]);
   universe.update(origin);
-  const byDistance = (star: Star): number => Math.hypot(...offsetTo(origin, star.ly));
-  const near = [...universe.stars].sort((a, b) => byDistance(a) - byDistance(b)).slice(0, 40);
+  const near = nearestStars(universe.stars, { from: origin, limit: 40 });
   const home = near.find((star) => star.stage === "main-sequence" && universe.planetsOf(star).length > 2) ?? near[0];
   if (!home) {
     return { ship: { position: origin, velocity: [0, 0, 0] }, facing: [0, 0, -1] };
@@ -132,7 +133,7 @@ function startingPoint(universe: UniverseSource, time: number): { ship: Ship; fa
     const orbit = planetOffset(featured, time);
     const toStar = normalized([-orbit[0], -orbit[1], -orbit[2]]);
     const direction = terminatorDirection(toStar);
-    const distance = (featured.ring ? 1.65 * featured.ring.outer : 2.1) * featured.radius;
+    const distance = 1.58 * featured.radius;
     const centre = translate(positionAt(home.ly), orbit);
     const position = translate(centre, [direction[0] * distance, direction[1] * distance, direction[2] * distance]);
     return { ship: { position, velocity: [0, 0, 0] }, facing: [-direction[0], -direction[1], -direction[2]] };
@@ -159,34 +160,30 @@ function collectHudSignals(
   nearestStar: { readonly body: Body; readonly distance: number } | null,
   nearestHole: { readonly body: BlackHole; readonly radii: number } | null,
   scannedIds: ReadonlySet<number>,
-  deepSpace: boolean,
+  nearbyStars: readonly Star[],
+  forward: Vec3,
 ): HudSignal[] {
   const signals: HudSignal[] = [];
   if (nearestStar && nearestStar.distance < SYSTEM_RANGE * LIGHT_YEAR && nearestStar.body.kind === "star") {
     const star = nearestStar.body;
     const starOffset = offsetTo(position, star.ly);
-    if (nearestStar.distance > 3 * star.radius) {
-      signals.push({
-        id: star.id,
-        body: star,
-        offset: starOffset,
-        distance: nearestStar.distance,
-        scanned: scannedIds.has(star.id),
-      });
-    }
-    const localBodies: HudSignal[] = [];
+    signals.push({
+      id: star.id,
+      body: star,
+      offset: starOffset,
+      distance: Math.hypot(...starOffset),
+      scanned: scannedIds.has(star.id),
+    });
     for (const planet of universe.planetsOf(star)) {
       const offset = offsetOf(planet, position, time);
       const distance = Math.hypot(offset[0], offset[1], offset[2]);
-      localBodies.push({ id: planet.id, body: planet, offset, distance, scanned: scannedIds.has(planet.id) });
+      signals.push({ id: planet.id, body: planet, offset, distance, scanned: scannedIds.has(planet.id) });
     }
     for (const nebula of universe.nebulaeOf(star)) {
       const offset = offsetOf(nebula, position, time);
       const distance = Math.hypot(offset[0], offset[1], offset[2]);
-      localBodies.push({ id: nebula.id, body: nebula, offset, distance, scanned: scannedIds.has(nebula.id) });
+      signals.push({ id: nebula.id, body: nebula, offset, distance, scanned: scannedIds.has(nebula.id) });
     }
-    localBodies.sort((a, b) => a.distance - b.distance);
-    signals.push(...localBodies.slice(0, 6));
   }
 
   if (nearestHole && nearestHole.radii > 35) {
@@ -203,22 +200,22 @@ function collectHudSignals(
     }
   }
 
-  if (deepSpace || signals.length < 3) {
-    const nearbyStars: HudSignal[] = [];
-    for (const star of universe.stars) {
-      if (scannedIds.has(star.id)) {
-        continue;
-      }
-      const offset = offsetTo(position, star.ly);
-      const distance = Math.hypot(offset[0], offset[1], offset[2]);
-      if (distance > SYSTEM_RANGE * LIGHT_YEAR && distance < 25 * LIGHT_YEAR) {
-        nearbyStars.push({ id: star.id, body: star, offset, distance, scanned: false });
-      }
+  // Rank by bearing before spending marker slots. The two nearest stars
+  // can both be behind the ship while a reachable one is straight ahead.
+  const alignment = ({ offset, distance }: HudSignal): number =>
+    (offset[0] * forward[0] + offset[1] * forward[1] + offset[2] * forward[2]) / Math.max(1, distance);
+  signals.sort((a, b) => alignment(b) - alignment(a));
+  const distant: HudSignal[] = [];
+  for (const star of nearbyStars) {
+    const offset = offsetTo(position, star.ly);
+    const distance = Math.hypot(...offset);
+    if (distance > SYSTEM_RANGE * LIGHT_YEAR && distance < 25 * LIGHT_YEAR) {
+      distant.push({ id: star.id, body: star, offset, distance, scanned: scannedIds.has(star.id) });
     }
-    nearbyStars.sort((a, b) => a.distance - b.distance);
-    signals.push(...nearbyStars.slice(0, 2));
   }
-  return signals;
+  distant.sort((a, b) => alignment(b) - alignment(a));
+  signals.push(...distant.slice(0, 3));
+  return signals.filter((signal) => !isOccluded(signal, signals));
 }
 
 const now = (): number => Date.now() / 1000;
@@ -349,6 +346,8 @@ function main(): void {
   let maxAngularRadius = 0;
   let light: ShipLight | null = null;
   let sinceSurvey = Infinity;
+  let nearbyStars: Star[] = [];
+  let signals: HudSignal[] = [];
   let sinceAutosave = 0;
   let clock = 0;
   let last = performance.now();
@@ -493,6 +492,8 @@ function main(): void {
     hud.setSeed(currentWorld.seed, currentWorld.name);
     refreshProgression();
     sinceSurvey = Infinity;
+    nearbyStars = [];
+    signals = [];
     persistCurrentWorld();
   };
 
@@ -716,8 +717,10 @@ function main(): void {
   };
 
   const survey = (): void => {
+    // Pad the 25 ly marker range for travel between surveys.
+    nearbyStars = universe.stars.filter((star) => Math.hypot(...offsetTo(ship.position, star.ly)) < 26 * LIGHT_YEAR);
     nearest = null;
-    for (const star of universe.stars) {
+    for (const star of localStars(universe.stars, ship.position)) {
       const offset = offsetTo(ship.position, star.ly);
       const distance = Math.hypot(offset[0], offset[1], offset[2]);
       if (!nearest || distance < nearest.distance) {
@@ -835,7 +838,12 @@ function main(): void {
           finished: false,
         }
       : warp.step(dt, ship.position, bonuses.warpSpeedMultiplier);
-    const nearestClearance = nearestSurfaceClearance(universe, ship.position, time);
+    const nearestClearance = driveClearance(
+      universe,
+      ship.position,
+      time,
+      manualGear === "normal" ? forward() : undefined,
+    );
     if (!overlays.isBlocking) {
       const boostingNow =
         mode === "manual" && !warpStep.active && manualGear === "normal" && steering.boost && throttle > 0;
@@ -907,6 +915,25 @@ function main(): void {
           pulseLevel: driveEnv.pulseLevel,
           supercruiseLevel: driveEnv.supercruiseLevel,
         });
+    // Use the same sightings the pilot saw last frame. Throttle changes
+    // can continue through a correction, but any steering takes precedence.
+    const guiding =
+      mode === "manual" &&
+      manualGear === "pulse" &&
+      commandedSpeed > 0 &&
+      !warpStep.active &&
+      !warpStep.finished &&
+      !steering.mouseYaw &&
+      !steering.mousePitch &&
+      !steering.keyYaw &&
+      !steering.keyPitch &&
+      !steering.keyRoll
+        ? pulseGuide(signals, forward(), angularSpeed)
+        : null;
+    if (guiding) {
+      upVector.set(0, 1, 0).applyQuaternion(orientation);
+      orientation.slerp(lookRotation(normalized(guiding.offset), upVector), 1 - Math.exp(-2.8 * dt));
+    }
     let intent = { direction: forward(), speed: commandedSpeed };
     let limit = Infinity;
 
@@ -935,7 +962,7 @@ function main(): void {
         arrived = false;
         if (mode !== "manual" && target) {
           const offset = offsetOf(target, ship.position, time);
-          const course = courseTo(offset, viewingDistance(target), forward());
+          const course = courseTo({ offset, viewing: viewingDistance(target), forward: forward(), kind: target.kind });
           upVector.set(0, 1, 0).applyQuaternion(orientation);
           orientation.slerp(lookRotation(course.look, upVector), 1 - Math.exp(-AUTOPILOT_TURN * dt));
           intent = { direction: course.direction, speed: course.speed };
@@ -976,7 +1003,7 @@ function main(): void {
       survey();
       sinceSurvey = 0;
     }
-    light = lightOnShip(ship.position, universe.stars, universe.blackHoles, systemPlanets);
+    light = lightOnShip(ship.position, localStars(universe.stars, ship.position), universe.blackHoles, systemPlanets);
 
     const hole = nearestHole;
     if (hole) {
@@ -1143,17 +1170,10 @@ function main(): void {
           targetDistance
         : 0;
 
-    const signals = overlays.isBlocking
-      ? undefined
-      : collectHudSignals(
-          universe,
-          ship.position,
-          time,
-          nearest,
-          hole,
-          scannedIds,
-          nearestClearance > SUPERCRUISE_CLEARANCE,
-        );
+    signals =
+      overlays.isBlocking || warpStep.active
+        ? []
+        : collectHudSignals(universe, ship.position, time, nearest, hole, scannedIds, nearbyStars, forward());
 
     hud.update(
       {
@@ -1177,6 +1197,7 @@ function main(): void {
         pull: settings.blackHolePull,
         scan: lastScanState,
         signals,
+        guidingId: guiding?.body.id ?? null,
       },
       camera,
     );

@@ -52,7 +52,7 @@ const PULSE_CLEARANCE_FACTOR = 0.85;
 // Above this clearance (~35M km), sustained Pulse Drive escalates smoothly into interstellar Supercruise.
 export const SUPERCRUISE_CLEARANCE = 3.5e10;
 const SUPERCRUISE_MAX_CAP = 2.5 * LIGHT_YEAR;
-const SUPERCRUISE_LY_SCALE = 0.12 * LIGHT_YEAR;
+const SUPERCRUISE_APPROACH_RATE = 0.65;
 const SUPERCRUISE_RAMP_SECONDS = 6.5;
 const SUPERCRUISE_DECAY_SECONDS = 2.2;
 
@@ -132,8 +132,12 @@ export function driveSpeed(options: DriveOptions): number {
   const pulseSystemCap = clamp(PULSE_CLEARANCE_FACTOR * clearance, PULSE_MIN_CAP, PULSE_MAX_CAP);
   let pulseCap = pulseSystemCap;
   if (supercruiseLevel > 0 && clearance > SUPERCRUISE_CLEARANCE) {
-    const deepCeiling = Math.min(SUPERCRUISE_MAX_CAP, (clearance / SUPERCRUISE_LY_SCALE) * SUPERCRUISE_MAX_CAP);
-    const maxCap = Math.max(pulseSystemCap, deepCeiling);
+    // Reserve braking distance even while the ignition envelope is still at full power.
+    const room = options.nearestClearance - SUPERCRUISE_CLEARANCE;
+    const maxCap = Math.min(
+      SUPERCRUISE_MAX_CAP,
+      pulseSystemCap + SUPERCRUISE_APPROACH_RATE * room * smoothstep(room / SUPERCRUISE_CLEARANCE),
+    );
     pulseCap = Math.exp(
       Math.log(pulseSystemCap) + (Math.log(maxCap) - Math.log(pulseSystemCap)) * smoothstep(supercruiseLevel),
     );

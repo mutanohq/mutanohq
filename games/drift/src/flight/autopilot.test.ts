@@ -22,28 +22,34 @@ function star(id: number, ly: [number, number, number], luminosity = 1): Star {
 }
 
 describe("courseTo", () => {
+  it("holds a black hole's arrival bearing without circling away from the disk", () => {
+    const course = courseTo({ offset: [0, 0, -100], viewing: 100, forward: [0, 0, -1], kind: "black-hole" });
+    expect(course.arrived).toBe(true);
+    expect(course.speed).toBe(0);
+  });
+
   it("turns before it accelerates toward a target behind the ship", () => {
-    const course = courseTo([0, 0, 1e15], 1e9, [0, 0, -1]);
+    const course = courseTo({ offset: [0, 0, 1e15], viewing: 1e9, forward: [0, 0, -1], kind: "star" });
     expect(course.look).toEqual([0, 0, 1]);
     expect(course.speed).toBe(0);
     expect(course.arrived).toBe(false);
   });
 
   it("closes in proportion to the remaining distance when facing the target", () => {
-    const course = courseTo([0, 0, -1e15], 1e9, [0, 0, -1]);
+    const course = courseTo({ offset: [0, 0, -1e15], viewing: 1e9, forward: [0, 0, -1], kind: "star" });
     expect(course.speed).toBeGreaterThan(1e14);
     expect(course.direction).toEqual([0, 0, -1]);
   });
 
   it("circles the target slowly once at the viewing distance", () => {
-    const course = courseTo([0, 0, -1e9], 1e9, [0, 0, -1]);
+    const course = courseTo({ offset: [0, 0, -1e9], viewing: 1e9, forward: [0, 0, -1], kind: "star" });
     expect(course.arrived).toBe(true);
     expect(Math.abs(course.direction[2])).toBeLessThan(0.1);
     expect(course.speed).toBeLessThan(1e8);
   });
 
   it("never pushes the ship backward when already closer than viewing distance", () => {
-    const course = courseTo([0, 0, -0.5e9], 1e9, [0, 0, -1]);
+    const course = courseTo({ offset: [0, 0, -0.5e9], viewing: 1e9, forward: [0, 0, -1], kind: "star" });
     expect(course.arrived).toBe(true);
     expect(course.direction[2]).toBeGreaterThanOrEqual(-1e-6);
     expect(course.direction[2]).toBeLessThanOrEqual(1e-6);

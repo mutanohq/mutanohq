@@ -15,6 +15,41 @@ function obstaclesFor(ship: Ship): Obstacle[] {
 }
 
 describe("moveShip", () => {
+  it("travels the same distance during acceleration on fast and slow displays", () => {
+    const afterOneSecond = (fps: number) => {
+      const ship: Ship = { position: positionAt([0, 0, 0]), velocity: [0, 0, 0] };
+      for (let i = 0; i < fps; i++) {
+        moveShip(ship, { direction: [1, 0, 0], speed: 1e6 }, [], 1 / fps);
+      }
+      return ship.position.local[0];
+    };
+    expect(afterOneSecond(30)).toBeCloseTo(afterOneSecond(144), 4);
+  });
+
+  it.each([30, 144])("builds speed promptly and carries momentum through a reversal at %i Hz", (fps) => {
+    const ship: Ship = { position: positionAt([0, 0, 0]), velocity: [0, 0, 0] };
+    const cruise = 8e7;
+    for (let i = 0; i < fps / 2; i++) {
+      moveShip(ship, { direction: [1, 0, 0], speed: cruise }, [], 1 / fps);
+    }
+    expect(ship.velocity[0] / cruise).toBeGreaterThan(0.6);
+    expect(ship.velocity[0] / cruise).toBeLessThan(0.95);
+    moveShip(ship, { direction: [-1, 0, 0], speed: cruise }, [], 1 / fps);
+    expect(ship.velocity[0]).toBeGreaterThan(0);
+    for (let i = 0; i < fps; i++) {
+      moveShip(ship, { direction: [-1, 0, 0], speed: cruise }, [], 1 / fps);
+    }
+    expect(ship.velocity[0]).toBeLessThan(-0.8 * cruise);
+  });
+
+  it("coasts along the original vector while braking, even when the nose turns", () => {
+    const ship: Ship = { position: positionAt([0, 0, 0]), velocity: [1e6, 0, 0] };
+    moveShip(ship, { direction: [0, 0, -1], speed: 0 }, [], 0.1);
+    expect(ship.velocity[0]).toBeGreaterThan(5e5);
+    expect(ship.velocity[0]).toBeLessThan(1e6);
+    expect(ship.velocity[2]).toBe(0);
+  });
+
   it.each([1 / 144, 1 / 60, 0.1])("never comes inside a body's safe radius at full speed (dt %f)", (dt) => {
     const ship: Ship = { position: positionAt([0, 0, 0]), velocity: [0, 0, 0] };
     let closest = Infinity;

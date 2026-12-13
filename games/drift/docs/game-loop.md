@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-30
+last_updated: 2026-12-12
 scope: Core exploration loop, scanning, Discovery Codex, 3D Star Map, milestones and upgrades, saves, and UI flow.
 ---
 
@@ -39,5 +39,5 @@ All menus and HUD elements stay clean, legible, and secondary to the viewport:
 
 - **Title screen:** Opens cleanly over a live space vista with _Continue_ (most recent world), _Worlds_ (manage/load/create), _Settings_, and quick controls summary.
 - **World manager:** Create a new world from a random or custom seed (and choose between Procedural or Real Universe once Phase 3 lands), load saved worlds, rename or delete saves, and copy shareable seed links. Game state (discovered Codex entries, milestones, upgrades, ship position, bookmarks) persists locally per world.
-- **In-game HUD:** Minimal corner telemetry (regime, speed, target vector, scan progress ring, black-hole tidal/clock readout when relevant) plus a single-key toggle to hide all UI for pure unobstructed flight and screenshots.
+- **In-game HUD.** The reticle and scan ring track the object. Target details stay in the upper left and gravity warnings in the upper right, leaving speed and flight mode readable on either side of the crosshair. The compass stays centered between the nearest system and the shortcuts. A single key hides the HUD for unobstructed flight and screenshots.
 - **Pause and settings menu:** Graphics quality presets (resolution scale, shadow/terrain detail, lensing quality), camera FOV and dynamic framing options, mouse sensitivity and axis inversion, full control reference, and audio sliders.

@@ -16,6 +16,8 @@ Travel is organized into three intuitive spacecraft gears rather than a raw scie
 2. **Pulse Drive (`Space` or `Tab`):** High-speed in-system transit across compressed playable sightlines (5–15 seconds between worlds) with smooth ignition buildup, streaking local space dust, and smooth automatic drop-out near low orbit on approach to a target. Sustained open-space Pulse Drive smoothly escalates into interstellar **Supercruise**, automatically tapering back to safe in-system cruise whenever entering a star, planet, or black-hole gravity well.
 3. **Hyperdrive (`J`):** Dedicated interstellar jump locked onto a selected star, black hole, or charted coordinate. Engaging Hyperdrive holds the ship on bearing while FOV slowly widens and the camera draws back cleanly during charge-up, punches forward with an explosive sprint/dash in continuous log-space through a spectral starlight tunnel, and hands off early while the target is already resolved ahead so Hyperdrive streaks peel away during a long, weighty deceleration glide. Jumps to ringed black holes align nearly edge-on into the gently tilted equatorial ring plane right above the smoky outer cloud disk (`10 Rs`), where autopilot station-keeping holds view without drifting inward.
 
+In manual Pulse flight, holding the nose within four degrees of a visible star or planet gently corrects the course. Local worlds take priority over distant stars. Steering overrides the correction, which releases once the approaching body spans about nine degrees. Guidance leaves the target selection and throttle alone.
+
 - **Reversed alternative — manual exponential `m/s` throttle (`10 m/s` to `10,000 ly/s`):** Playtesting proved a raw exponent slider leaves pilots trapped crawling at `500 m/s` across millions of kilometres or fighting a speed governor that stops them far outside a planet. Altitude-scaled throttle and Pulse Drive eliminate speed-slider guesswork completely.
 
 ## Smooth damped flight physics
@@ -23,12 +25,16 @@ Travel is organized into three intuitive spacecraft gears rather than a raw scie
 Manual flight models physical momentum and rotational inertia instead of snapping orientation directly to raw mouse movement:
 
 - **Damped angular velocity:** Pitch, yaw, and roll inputs apply angular acceleration toward a responsive target rate with smooth rotational damping so turns feel weighty, fluid, and free of mouse jitter.
-- **Translational smoothing and brake:** Ship velocity blends smoothly toward the commanded heading and speed tier, with an explicit brake/stop action to arrest drift.
+- **Translational smoothing and brake.** Thrust eases the velocity vector toward the commanded heading and speed. A reversal carries the ship forward briefly before it accelerates back. Braking slows the ship along its existing path even if the pilot turns. Supercruise reserves braking distance on the way into a system so crossing the gravity well boundary causes no speed jump.
 - **Autopilot and wander:** Optional autopilot (fly to target, `F`) and passive Auto-Tour (`C`) steer cleanly along curved approaches and immediately yield control back to the pilot when manual flight inputs are engaged. Autopilot never pushes the ship backward if it is already closer than the target viewing distance.
 
 ## Approach, gravity, and black-hole tension
 
 Bodies must feel dangerous and immense rather than cushioned by an invisible bumper:
+
+Manual flight can skim a star at 1.05 stellar radii. Normal flight allows more speed along the limb than in a dive. Approach braking limits the inward component of motion so pilots can turn and fly around the star.
+
+Autopilot aims for 1.72 stellar radii at a star and 1.25 planetary radii at a planet, measured from the centre. A star spans the default vertical field of view and a planet extends past its edges. Ringed planets use the same approach so a wide ring system cannot hold the ship far from the clouds. Hyperdrive follows the moving planet through the glide to reach the same orbit.
 
 - **Orbital carriage:** Within a planet or moon's local frame, the ship inherits the body's orbital velocity smoothly so hovering above a cloud deck or ring edge feels natural rather than forcing the player to chase a moving sphere.
 - **Felt gravitational pull:** Massive stars and black holes exert real inward gravitational drift as distance closes, requiring active thrust or warp disengagement awareness to hold station or pull away.

@@ -6,7 +6,16 @@ import { offsetTo, positionAt, translate } from "../universe/position.ts";
 import { LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
 import { Universe } from "../universe/universe.ts";
 import { offsetOf } from "./reach.ts";
-import { carriage, nearestToAim, obstaclesAround, type Sighting, targetAtAim } from "./surroundings.ts";
+import {
+  carriage,
+  driveClearance,
+  isOccluded,
+  nearestToAim,
+  obstaclesAround,
+  pulseGuide,
+  type Sighting,
+  targetAtAim,
+} from "./surroundings.ts";
 
 function sighting(id: number, offset: [number, number, number]): Sighting {
   const body: Star = {
@@ -35,6 +44,30 @@ describe("nearestToAim", () => {
   });
 });
 
+describe("untargeted Pulse guidance", () => {
+  const forward: [number, number, number] = [0, 0, -1];
+  const near = sighting(1, [1e9, 0, -30e9]);
+  const remote = sighting(2, [0, 0, -4 * LIGHT_YEAR]);
+
+  it("favors the system ahead over a better aligned distant star", () => {
+    expect(pulseGuide([remote, near], forward, 0)).toBe(near);
+    expect(pulseGuide([remote], forward, 0)).toBe(remote);
+  });
+
+  it("hides a marker behind a foreground disk until it clears the limb", () => {
+    const foreground = sighting(3, [SOLAR_RADIUS * 0.8, 0, -3 * SOLAR_RADIUS]);
+    expect(isOccluded(remote, [foreground])).toBe(true);
+    expect(isOccluded(foreground, [remote])).toBe(false);
+    expect(isOccluded(remote, [sighting(3, [SOLAR_RADIUS * 1.1, 0, -3 * SOLAR_RADIUS])])).toBe(false);
+  });
+
+  it("releases as the pilot turns, the aim drifts wide or the body looms", () => {
+    expect(pulseGuide([near], forward, 0.12)).toBeNull();
+    expect(pulseGuide([sighting(3, [8e9, 0, -30e9])], forward, 0)).toBeNull();
+    expect(pulseGuide([sighting(4, [0, 0, -4 * SOLAR_RADIUS]), remote], forward, 0)).toBeNull();
+  });
+});
+
 describe("targetAtAim", () => {
   it("prefers a foreground planet disk over a background star aligned behind it", () => {
     const planetSight = sighting(10, [0, 0, -3 * SOLAR_RADIUS]);
@@ -47,6 +80,15 @@ describe("obstaclesAround", () => {
   const universe = new Universe(7);
   const position = positionAt([0.5, 0.5, 0.5]);
   universe.update(position);
+
+  it("allows more speed along a star's limb than straight down at the same altitude", () => {
+    const star = universe.stars.find((candidate) => candidate.stage === "main-sequence")!;
+    const skim = translate(positionAt(star.ly), [star.radius * 1.06, 0, 0]);
+    const straight = driveClearance(universe, skim, 0, [-1, 0, 0]);
+    expect(straight / star.radius).toBeCloseTo(0.06, 4);
+    expect(driveClearance(universe, skim, 0, [0, 1, 0])).toBeGreaterThan(4 * straight);
+    expect(driveClearance(universe, skim, 0)).toBe(straight);
+  });
 
   it("holds every black hole in reach and only the stars in range", () => {
     const obstacles = obstaclesAround(universe, position, 0, 0);
@@ -65,6 +107,8 @@ describe("obstaclesAround", () => {
     const still = obstaclesAround(universe, position, 0, 0).length;
     const fast = obstaclesAround(universe, position, 0, 20 * LIGHT_YEAR).length;
     expect(fast).toBeGreaterThan(still);
+    const reachable = universe.stars.filter((star) => Math.hypot(...offsetTo(position, star.ly)) <= 40 * LIGHT_YEAR);
+    expect(fast).toBeGreaterThanOrEqual(reachable.length + universe.blackHoles.length);
   });
 });
 
@@ -90,5 +134,13 @@ describe("carriage", () => {
 
   it("leaves a ship in open space where it is", () => {
     expect(carriage(universe, positionAt(star.ly), time, 0.5)).toEqual([0, 0, 0]);
+  });
+
+  it("picks up orbital motion gradually when crossing into a planet's influence", () => {
+    const edge = translate(near, [9.9 * planet.radius, 0, 0]);
+    const full = Math.hypot(...carriage(universe, near, time, 0.5));
+    const partial = Math.hypot(...carriage(universe, edge, time, 0.5));
+    expect(partial).toBeGreaterThan(0);
+    expect(partial).toBeLessThan(full * 0.01);
   });
 });

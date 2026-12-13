@@ -13,6 +13,7 @@ import type { Ship } from "./flight/ship.ts";
 import { type Planet, planetOffset, type PlanetType } from "./universe/planets.ts";
 import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import type { UniverseSource } from "./universe/source.ts";
+import { nearestStars } from "./universe/star-search.ts";
 
 const PLANET_TYPES: readonly PlanetType[] = ["rocky", "lava", "ocean", "ice", "gas-giant", "ice-giant"];
 // Stars searched, nearest first, for a planet of the asked type.
@@ -130,7 +131,7 @@ export function devPlacement(
     if (!type) {
       throw new Error(`place: planet type must be one of ${PLANET_TYPES.join(", ")}`);
     }
-    const stars = [...universe.stars].sort((a, b) => distanceTo(a.ly) - distanceTo(b.ly)).slice(0, PLANET_SEARCH);
+    const stars = nearestStars(universe.stars, { from, limit: PLANET_SEARCH });
     let planet: Planet | undefined;
     for (const star of stars) {
       planet = universe.planetsOf(star).find((candidate) => candidate.type === type);

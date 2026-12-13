@@ -42,13 +42,26 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 // How to fly to a target `offset` metres away and stop `viewing` metres from it, given the unit vector the
-// ship faces. Once there, the course circles the target.
-export function courseTo(offset: Vec3, viewing: number, forward: Vec3): Course {
+// ship faces. Once there, circle the target or hold station above a black hole's disk.
+export function courseTo({
+  offset,
+  viewing,
+  forward,
+  kind,
+}: {
+  offset: Vec3;
+  viewing: number;
+  forward: Vec3;
+  kind: Body["kind"];
+}): Course {
   const distance = Math.hypot(offset[0], offset[1], offset[2]);
   const look = normalized(offset);
   if (distance > viewing * ARRIVAL_MARGIN) {
     const speed = APPROACH * (distance - viewing) * smoothstep(ALIGN_START, ALIGN_FULL, dot(forward, look));
     return { look, direction: forward, speed, arrived: false };
+  }
+  if (kind === "black-hole") {
+    return { look, direction: forward, speed: 0, arrived: true };
   }
   const up: Vec3 = Math.abs(look[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
   const tangent = normalized(cross(look, up));

@@ -26,6 +26,13 @@ describe("speedLimit", () => {
     expect(speedLimit([{ ...star, offset: [5000, 3000, 0] }], ahead, dt)).toBeCloseTo(entry / dt, 6);
   });
 
+  it("limits only the inward speed during a glancing pass", () => {
+    const near: Obstacle = { ...star, offset: [110, 0, 0] };
+    const inward = speedLimit([near], ahead, dt);
+    const grazing = speedLimit([near], [0.1, Math.sqrt(0.99), 0], dt);
+    expect(grazing * 0.1).toBeCloseTo(inward);
+  });
+
   it("still allows a crawl at the safe radius, so the ship can leave", () => {
     expect(speedLimit([{ ...star, offset: [100, 0, 0] }], ahead, dt)).toBeGreaterThan(0);
   });
