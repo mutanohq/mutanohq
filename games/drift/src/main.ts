@@ -293,6 +293,8 @@ function main(): void {
   composer.addPass(view.lens.pass);
 
   const shipView = new ShipView();
+  // Local metres at the pilot's eye. Zooming the sky must not magnify the controls.
+  const cockpitCamera = new PerspectiveCamera(66, 1, 0.015, 5);
   const shipPass = new RenderPass(shipView.scene, camera);
   shipPass.clear = false;
   shipPass.clearDepth = true;
@@ -311,6 +313,8 @@ function main(): void {
     view.setPixelRatio(ratio);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    cockpitCamera.aspect = camera.aspect;
+    cockpitCamera.updateProjectionMatrix();
   };
   window.addEventListener("resize", resize);
   resize();
@@ -975,6 +979,9 @@ function main(): void {
     light = lightOnShip(ship.position, universe.stars, universe.blackHoles, systemPlanets);
 
     const hole = nearestHole;
+    if (hole) {
+      hole.radii = Math.hypot(...offsetTo(ship.position, hole.body.ly)) / hole.body.radius;
+    }
     const dread = hole ? blackHoleDread(hole.radii) : 0;
     const tremor = overlays.isBlocking ? 0 : MAX_SHAKE_ANGLE * Math.min(1, dread * dread + warpShock * 0.45);
     shake.setFromAxisAngle(
@@ -986,9 +993,16 @@ function main(): void {
     const accelSurge = prevSpeed > 1 && speed > prevSpeed ? Math.min(1, Math.log10(speed / prevSpeed) * 4) : 0;
     prevSpeed = speed;
     const pulseActive = mode === "manual" && manualGear === "pulse" && throttle > 0;
-    const gathering = intent.speed > speed * 1.05 ? 1 : 0;
-    const thrust = warpStep.active ? 1 : intent.speed > 0 ? 0.3 + 0.7 * gathering : 0;
+    const gathering = Math.min(1, Math.max(0, (intent.speed - speed) / Math.max(intent.speed, 1)));
+    const thrust = warpStep.active
+      ? warpStep.phase === "exit"
+        ? (1 - warpStep.progress) ** 3
+        : 1
+      : intent.speed > 0
+        ? 0.3 + 0.7 * gathering
+        : 0;
     shipView.update({
+      holeRadii: hole?.radii ?? Infinity,
       heading: orientation,
       dt,
       clock,
@@ -1013,6 +1027,8 @@ function main(): void {
     }
     camera.quaternion.copy(shipView.cameraRotation).multiply(shake);
     camera.updateMatrixWorld();
+    shipPass.camera = shipView.mode === "cockpit" ? cockpitCamera : camera;
+    cockpitCamera.quaternion.copy(camera.quaternion);
 
     const frameView = view.draw({
       renderer,

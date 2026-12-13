@@ -1,13 +1,7 @@
 import {
-  AmbientLight,
-  BackSide,
-  BoxGeometry,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
   DirectionalLight,
   Euler,
-  ExtrudeGeometry,
   Group,
   HemisphereLight,
   Mesh,
@@ -16,47 +10,49 @@ import {
   PMREMGenerator,
   Quaternion,
   Scene,
-  Shape,
   SphereGeometry,
   Vector3,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
 
+import { CameraAxis, lensMagnification } from "../flight/framing.ts";
 import type { WarpPhase } from "../flight/warp.ts";
-import type { ShipLight } from "./ship-light.ts";
+import { Cockpit } from "./cockpit.ts";
+import { surveyShip } from "./hull.ts";
+import { sameReflections, type ShipLight } from "./ship-light.ts";
 import { ShipThrusters } from "./ship-thrusters.ts";
 
 // Grounded chase camera distance: steady so loading near a planet never pushes the camera away.
-const CHASE_DISTANCE = 26;
-const CHASE_HEIGHT = 6.5;
-const CHASE_RATE = 4.5;
-const ORBIT_RATE = 10;
+const CHASE_DISTANCE = 42;
+const CHASE_HEIGHT = 11.8;
+const CHASE_RATE = 8;
 const ORBIT_MIN_ZOOM = 0.55;
 const ORBIT_MAX_ZOOM = 5.5;
+const LENS_SHARE = 0.3;
+const COCKPIT_LENS_GAIN = 0.45;
 const BASE_FOV = 66;
 const FOV_RATE = 4;
 
 // How far the ship banks into a turn: radians of roll per radian per second of yaw, and the most.
-const BANK_PER_YAW = 0.55;
-const MAX_BANK = 0.7;
-const PITCH_PER_PITCH = 0.25;
+const BANK_PER_YAW = 0.4;
+const MAX_BANK = 0.55;
+const PITCH_PER_PITCH = 0.14;
 const MAX_PITCH = 0.25;
-const ATTITUDE_RATE = 3.5;
+const ATTITUDE_RATE = 6;
 // Engine glow, as a factor on each glowing material's own emissive strength, at idle and at full thrust.
-const ENGINE_IDLE = 0.15;
+const ENGINE_IDLE = 0.036;
 const ENGINE_FULL = 2.8;
 const THRUST_RATE = 2.5;
 const SUN_INTENSITY = 5.5;
-const BROAD_INTENSITY = 3.2;
+const BROAD_INTENSITY = 1.45;
 const PLANET_BOUNCE_INTENSITY = 1.6;
-// Minimal baseline fill so unlit geometry drops toward true deep-space darkness.
-const FILL_INTENSITY = 0.012;
 const IBL_UPDATE_INTERVAL = 0.25;
 
 export type CameraMode = "chase" | "orbit" | "cockpit";
 
 export interface ShipFrame {
+  readonly holeRadii: number;
   // The ship's heading, rotating the camera frame (forward −Z, up +Y) into the world.
   readonly heading: Quaternion;
   readonly dt: number;
@@ -85,51 +81,6 @@ interface Glow {
   readonly base: number;
 }
 
-// A plain hull shown until the real model loads.
-function standInHull(engineMaterial: MeshStandardMaterial): Group {
-  const hull = new MeshStandardMaterial({ color: 0xe8eaec, metalness: 0.35, roughness: 0.36 });
-  const trim = new MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.3 });
-  const glass = new MeshStandardMaterial({ color: 0x0b1118, metalness: 0.95, roughness: 0.06 });
-  const group = new Group();
-  const add = (mesh: Mesh, position: [number, number, number], rotation: [number, number, number] = [0, 0, 0]) => {
-    mesh.position.set(...position);
-    mesh.rotation.set(...rotation);
-    group.add(mesh);
-    return mesh;
-  };
-
-  // The ship points along −Z, like the camera.
-  const body = add(new Mesh(new ConeGeometry(1.6, 13, 6, 1), hull), [0, 0, -2.5], [-Math.PI / 2, 0, 0]);
-  body.scale.set(1.25, 1, 0.62);
-  add(new Mesh(new BoxGeometry(3.6, 1.5, 5.5), hull), [0, 0, 5.2]);
-  add(new Mesh(new SphereGeometry(1, 20, 12), glass), [0, 0.75, -1.8]).scale.set(0.85, 0.55, 2.2);
-  add(new Mesh(new BoxGeometry(3.8, 0.35, 5.6), trim), [0, -0.8, 5.2]);
-
-  const wingShape = new Shape();
-  wingShape.moveTo(0, -2.5);
-  wingShape.lineTo(7.5, 2.4);
-  wingShape.lineTo(7.5, 4.6);
-  wingShape.lineTo(0, 5.4);
-  const wing = new ExtrudeGeometry(wingShape, {
-    depth: 0.32,
-    bevelEnabled: true,
-    bevelSize: 0.08,
-    bevelThickness: 0.08,
-  });
-  for (const side of [1, -1]) {
-    const mesh = add(new Mesh(wing, hull), [side * 1.4, -0.1, 0], [Math.PI / 2, 0, 0]);
-    mesh.scale.x = side;
-    add(new Mesh(new BoxGeometry(0.25, 1.6, 2.4), trim), [side * 8.7, 0.5, 3.6]);
-    add(new Mesh(new CylinderGeometry(0.85, 1, 5.2, 16), hull), [side * 2.6, -0.05, 4.6], [Math.PI / 2, 0, 0]);
-    add(
-      new Mesh(new CylinderGeometry(0.7, 0.7, 0.2, 16), engineMaterial),
-      [side * 2.6, -0.05, 7.25],
-      [Math.PI / 2, 0, 0],
-    );
-  }
-  return group;
-}
-
 // Analytical reflection rig converted into a PMREM cubemap so metallic and glass hull parts catch the
 // real local star, nearby planet hemisphere, or black-hole disk.
 class ReflectionRig {
@@ -141,10 +92,10 @@ class ReflectionRig {
   #pmrem: PMREMGenerator | null = null;
   #target: WebGLRenderTarget | null = null;
   #elapsed = Infinity;
+  #lastLight: ShipLight | null = null;
 
   constructor() {
-    const dome = new Mesh(new SphereGeometry(60, 16, 12), new MeshBasicMaterial({ color: 0x03050a, side: BackSide }));
-    this.#scene.add(dome, new AmbientLight(0x05070e, 0.4), this.#starPatch, this.#planetPatch);
+    this.#scene.add(this.#starPatch, this.#planetPatch);
   }
 
   update(renderer: WebGLRenderer, targetScene: Scene, light: ShipLight | null, dt: number): void {
@@ -153,12 +104,17 @@ class ReflectionRig {
       return;
     }
     this.#elapsed = 0;
+    // Rebuilding the filtered cubemap while the light stands still interrupts steady camera pans.
+    if (this.#target && sameReflections(this.#lastLight, light)) {
+      return;
+    }
+    this.#lastLight = light;
     if (!this.#pmrem) {
       this.#pmrem = new PMREMGenerator(renderer);
       this.#pmrem.compileEquirectangularShader();
     }
     if (light) {
-      const intensity = light.strength * (light.broad ? 1.8 : 4.2 * light.eclipse);
+      const intensity = light.strength * (light.broad ? 1.8 : 4.2) * light.eclipse;
       this.#starPatch.visible = intensity > 0.01;
       this.#starPatch.position.set(light.direction[0] * 40, light.direction[1] * 40, light.direction[2] * 40);
       this.#starPatch.scale.setScalar(light.broad ? 3.5 : 1);
@@ -205,6 +161,7 @@ export class ShipView {
   #fov = BASE_FOV;
   #speedPullback = 0;
   readonly #craft = new Group();
+  readonly #cockpit = new Cockpit();
   readonly #attitude = new Group();
   readonly #thrusters = new ShipThrusters();
   readonly #warmEmissive = new Color(1.0, 0.72, 0.35);
@@ -214,7 +171,6 @@ export class ShipView {
   readonly #glows: Glow[];
   readonly #sun = new DirectionalLight(0xffffff, 0);
   readonly #planetBounce = new DirectionalLight(0xffffff, 0);
-  readonly #fill = new HemisphereLight(0x8fa6c8, 0x05070c, FILL_INTENSITY);
   readonly #broad = new HemisphereLight(0xffffff, 0x000000, 0);
   readonly #chaseRotation = new Quaternion();
   readonly #orbitQuat = new Quaternion();
@@ -225,12 +181,10 @@ export class ShipView {
   #bank = 0;
   #pitch = 0;
   #thrust = 0;
-  #orbitYaw = 0;
-  #orbitPitch = 0;
-  #targetOrbitYaw = 0;
-  #targetOrbitPitch = 0;
-  #orbitZoom = 1;
-  #targetOrbitZoom = 1;
+  readonly #yaw = new CameraAxis();
+  readonly #tilt = new CameraAxis();
+  readonly #logZoom = new CameraAxis();
+  #magnification = 1;
 
   constructor() {
     const engine = new MeshStandardMaterial({
@@ -239,9 +193,9 @@ export class ShipView {
       emissiveIntensity: 3,
     });
     this.#glows = [{ material: engine, base: engine.emissiveIntensity }];
-    this.#attitude.add(standInHull(engine), this.#thrusters.group);
+    this.#attitude.add(surveyShip(engine), this.#thrusters.group);
     this.#craft.add(this.#attitude);
-    this.scene.add(this.#craft, this.#sun, this.#planetBounce, this.#fill, this.#broad);
+    this.scene.add(this.#craft, this.#cockpit, this.#sun, this.#planetBounce, this.#broad);
     this.#sun.target = this.#craft;
     this.#planetBounce.target = this.#craft;
   }
@@ -250,8 +204,17 @@ export class ShipView {
     return this.#mode;
   }
 
+  get #worldMagnification(): number {
+    // Add to the focal length so the cockpit's gain tapers from 45% to
+    // 16% as the black-hole lens reaches 2.85x. The cabin has its own camera.
+    return this.#magnification + (this.#mode === "cockpit" ? COCKPIT_LENS_GAIN : 0);
+  }
+
   get fov(): number {
-    return this.#fov;
+    // Split the wheel travel between the lens and the chase distance. The
+    // ship keeps its zoom range while the sky opens up behind it.
+    const lens = this.#mode === "cockpit" ? 1 : Math.exp(LENS_SHARE * this.#logZoom.value);
+    return (Math.atan((Math.tan((this.#fov * Math.PI) / 360) * lens) / this.#worldMagnification) * 360) / Math.PI;
   }
 
   setBaseFov(fov: number): void {
@@ -260,9 +223,7 @@ export class ShipView {
 
   setMaxOrbitZoom(max: number): void {
     this.#maxOrbitZoom = Math.max(ORBIT_MIN_ZOOM, max);
-    if (this.#targetOrbitZoom > this.#maxOrbitZoom) {
-      this.#targetOrbitZoom = this.#maxOrbitZoom;
-    }
+    this.#logZoom.target = Math.min(this.#logZoom.target, Math.log(this.#maxOrbitZoom));
   }
 
   toggleCockpit(): void {
@@ -277,9 +238,9 @@ export class ShipView {
   }
 
   recenter(): void {
-    this.#targetOrbitYaw = 0;
-    this.#targetOrbitPitch = 0;
-    this.#targetOrbitZoom = 1;
+    this.#yaw.recenterYaw();
+    this.#tilt.target = 0;
+    this.#logZoom.target = 0;
     if (this.#mode === "orbit") {
       this.#mode = "chase";
     }
@@ -287,9 +248,7 @@ export class ShipView {
 
   private get hasOrbitOffset(): boolean {
     return (
-      Math.abs(this.#targetOrbitYaw) > 0.01 ||
-      Math.abs(this.#targetOrbitPitch) > 0.01 ||
-      Math.abs(this.#targetOrbitZoom - 1) > 0.02
+      Math.abs(this.#yaw.target) > 0.01 || Math.abs(this.#tilt.target) > 0.01 || Math.abs(this.#logZoom.target) > 0.02
     );
   }
 
@@ -304,10 +263,12 @@ export class ShipView {
       this.cameraRotation.copy(heading);
       this.#previous.copy(heading);
       this.#initialized = true;
+      this.#magnification = lensMagnification(frame.holeRadii);
+      this.#fov = this.#baseFov;
     }
 
     // The turn since last frame, in the ship's own axes, sets how far it banks and pitches.
-    const delta = this.#previous.clone().invert().multiply(heading);
+    const delta = this.#previous.invert().multiply(heading);
     const angle = 2 * Math.acos(Math.min(1, Math.abs(delta.w)));
     const sign = delta.w < 0 ? -1 : 1;
     const scale = angle > 1e-9 && dt > 0 ? (sign * angle) / Math.sin(angle / 2) / dt : 0;
@@ -329,7 +290,7 @@ export class ShipView {
 
     this.#bank += (clamp(yawRate * BANK_PER_YAW, MAX_BANK) - this.#bank) * settle;
     this.#pitch += (clamp(pitchRate * PITCH_PER_PITCH, MAX_PITCH) - this.#pitch) * settle;
-    this.#attitude.quaternion.setFromEuler(new Euler(this.#pitch, 0, this.#bank + floatRoll, "XZY"));
+    this.#attitude.rotation.set(this.#pitch, 0, this.#bank + floatRoll, "XZY");
     this.#attitude.position.set(floatX + vibX, floatY + vibY, 0);
 
     this.#thrust += (frame.thrust - this.#thrust) * (1 - Math.exp(-THRUST_RATE * dt));
@@ -356,16 +317,16 @@ export class ShipView {
     });
 
     if (frame.orbitYaw !== 0 || frame.orbitPitch !== 0) {
-      this.#targetOrbitYaw += frame.orbitYaw;
-      this.#targetOrbitPitch = clamp(this.#targetOrbitPitch + frame.orbitPitch, 1.45);
+      this.#yaw.target += frame.orbitYaw / this.#worldMagnification;
+      this.#tilt.target = clamp(this.#tilt.target + frame.orbitPitch / this.#worldMagnification, 1.45);
       if (this.#mode === "chase") {
         this.#mode = "orbit";
       }
     }
     if (frame.cameraZoom !== 1 && this.#mode !== "cockpit") {
-      this.#targetOrbitZoom = Math.min(
-        this.#maxOrbitZoom,
-        Math.max(ORBIT_MIN_ZOOM, this.#targetOrbitZoom * frame.cameraZoom),
+      this.#logZoom.target = Math.min(
+        Math.log(this.#maxOrbitZoom),
+        Math.max(Math.log(ORBIT_MIN_ZOOM), this.#logZoom.target + Math.log(frame.cameraZoom)),
       );
       if (this.#mode === "chase") {
         this.#mode = "orbit";
@@ -375,14 +336,14 @@ export class ShipView {
     }
 
     if (this.#mode === "cockpit") {
-      this.#targetOrbitYaw = clamp(this.#targetOrbitYaw, 1.9);
-      this.#targetOrbitPitch = clamp(this.#targetOrbitPitch, 1.2);
+      this.#yaw.target = clamp(this.#yaw.target, 1.9);
+      this.#tilt.target = clamp(this.#tilt.target, 1.2);
     }
 
-    const orbitBlend = 1 - Math.exp(-ORBIT_RATE * dt);
-    this.#orbitYaw += (this.#targetOrbitYaw - this.#orbitYaw) * orbitBlend;
-    this.#orbitPitch += (this.#targetOrbitPitch - this.#orbitPitch) * orbitBlend;
-    this.#orbitZoom += (this.#targetOrbitZoom - this.#orbitZoom) * orbitBlend;
+    this.#yaw.advance(dt);
+    this.#tilt.advance(dt);
+    this.#logZoom.advance(dt);
+    this.#magnification += (lensMagnification(frame.holeRadii) - this.#magnification) * (1 - Math.exp(-3 * dt));
 
     // Cinematic Hyperdrive choreography: slow FOV build/shrink -> explosive boom & sprint -> looming emergence.
     const smooth01 = (v: number): number => {
@@ -393,21 +354,21 @@ export class ShipView {
     let warpFov = 0;
     if (frame.warpPhase === "charge") {
       const p = Math.pow(Math.min(1, Math.max(0, frame.warpProgress)), 1.35);
-      warpPullback = 24 * p;
-      warpFov = 24 * p;
+      warpPullback = 15 * p;
+      warpFov = 12 * p;
     } else if (frame.warpPhase === "transit") {
-      const p = smooth01(frame.warpProgress);
-      const dashKick = Math.exp(-frame.warpProgress * 4.5);
-      warpPullback = 24 + 54 * dashKick - 2 * p;
-      warpFov = 52 - 18 * p;
+      const dash = smooth01(frame.warpProgress / 0.28);
+      const glide = smooth01((frame.warpProgress - 0.28) / 0.72);
+      warpPullback = 15 + 19 * dash - 20 * glide;
+      warpFov = 12 + 21 * dash - 15 * glide;
     } else if (frame.warpPhase === "exit") {
       const inv = 1 - smooth01(frame.warpProgress / 0.55);
-      warpPullback = 24 * inv;
-      warpFov = 34 * inv;
+      warpPullback = 14 * inv;
+      warpFov = 18 * inv;
     }
     const camRate =
       frame.warpPhase === "transit"
-        ? 13
+        ? 6
         : frame.warpPhase === "charge"
           ? 3.2
           : frame.warpPhase === "exit"
@@ -421,27 +382,35 @@ export class ShipView {
     this.#fov += (targetFov - this.#fov) * (1 - Math.exp(-camRate * dt));
 
     this.#chaseRotation.slerp(heading, 1 - Math.exp(-CHASE_RATE * dt));
-    this.#orbitEuler.set(this.#orbitPitch, this.#orbitYaw, 0, "YXZ");
+    this.#orbitEuler.set(this.#tilt.value, this.#yaw.value, 0, "YXZ");
     this.#orbitQuat.setFromEuler(this.#orbitEuler);
 
-    if (this.#mode === "cockpit") {
-      this.cameraRotation.copy(heading).multiply(this.#orbitQuat);
-      this.#craft.visible = false;
-      return;
+    const inside = this.#mode === "cockpit";
+    this.cameraRotation.copy(inside ? heading : this.#chaseRotation).multiply(this.#orbitQuat);
+    this.#craft.visible = !inside;
+    this.#cockpit.visible = inside;
+    if (inside) {
+      this.#cockpit.quaternion.copy(heading);
+      this.#cockpit.moveControls(this.#bank, this.#pitch, this.#thrust);
     }
-
-    this.cameraRotation.copy(this.#chaseRotation).multiply(this.#orbitQuat);
-    this.#craft.visible = true;
     this.#craft.quaternion.copy(heading);
 
-    const chaseDist = (CHASE_DISTANCE + this.#speedPullback) * this.#orbitZoom;
-    const orbitWeight = clamp(Math.hypot(this.#orbitYaw, this.#orbitPitch) * 1.5 + Math.abs(this.#orbitZoom - 1), 1);
+    // Compensate for the telephoto lens so the foreground craft stays small against the shadow.
+    const chaseDist =
+      (CHASE_DISTANCE + this.#speedPullback) * Math.exp((1 - LENS_SHARE) * this.#logZoom.value) * this.#magnification;
+    const offAxis = Math.acos(Math.cos(this.#yaw.value) * Math.cos(this.#tilt.value));
+    const orbitWeight = smooth01(offAxis + Math.abs(this.#logZoom.value));
     const verticalOffset = CHASE_HEIGHT * (1 - 0.85 * orbitWeight);
-    this.#craft.position.set(0, -verticalOffset, -chaseDist).applyQuaternion(this.cameraRotation);
+    if (inside) {
+      // The directional lights target this pivot even while the exterior is hidden.
+      this.#craft.position.set(0, 0, 0);
+    } else {
+      this.#craft.position.set(0, -verticalOffset, -chaseDist).applyQuaternion(this.cameraRotation);
+    }
 
     const light = frame.light;
     this.#sun.intensity = light && !light.broad ? SUN_INTENSITY * light.strength * light.eclipse : 0;
-    this.#broad.intensity = light?.broad ? BROAD_INTENSITY * light.strength : 0;
+    this.#broad.intensity = light?.broad ? BROAD_INTENSITY * light.strength * light.eclipse : 0;
     if (light) {
       this.#sun.color.setRGB(...light.color);
       this.#sun.position.copy(this.#craft.position).add(new Vector3(...light.direction).multiplyScalar(100));

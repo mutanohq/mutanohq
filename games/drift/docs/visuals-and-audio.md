@@ -18,7 +18,7 @@ Space has no global ambient light. Drift renders lighting in high dynamic range 
 
 ## Ship rendering and environment reflections
 
-The player's ship is the constant human-scale reference point on screen and must feel solid and metallic:
+The player's ship is the constant human-scale reference point on screen. Drift's original survey craft has swept wings, twin canted fins, a glazed flight deck and two engines. Each engine and maneuvering jet shares a mounting point with the hull so its exhaust stays attached through a bank or roll.
 
 - **Dynamic environment reflections (IBL):** A lightweight real-time environment cubemap or analytical multi-source reflection rig captures the current star, nearby planet hemisphere, ring glow, nebula backdrop, and accretion disk so metallic and glass hull surfaces reflect the actual world around them.
 - **Reactive engine plumes, RCS jets, and hull lighting:** Twin volumetric additive thruster plumes flare from subtle pilot glow at rest to roaring white-amber boost jets and electric cyan Pulse/Hyperdrive exhaust, casting dynamic stern bounce light onto rear tail fins alongside subtle wingtip/bow RCS jets on maneuvers and zero-G idle micro-float. Direct starlight and eclipse occlusion hit the hull cleanly without cheap constant fill.

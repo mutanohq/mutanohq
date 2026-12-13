@@ -424,6 +424,26 @@ kbd {
   justify-content: center;
 }
 
+/* Keep the projected compass clear of the physical bank indicator. */
+.in-cockpit .compass-wrap {
+  position: fixed;
+  bottom: 19%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.in-cockpit .hud-quick-keys {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.in-cockpit :is(.nearest-wrap, .hud-quick-keys) {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  background: rgb(6 8 12 / 0.78);
+}
+
 .compass-svg {
   overflow: visible;
   transition: opacity 200ms var(--ease-out);

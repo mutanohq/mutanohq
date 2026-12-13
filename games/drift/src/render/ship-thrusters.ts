@@ -11,6 +11,7 @@ import {
 } from "three";
 
 import { LOG_DEPTH_FRAGMENT, LOG_DEPTH_FRAGMENT_PARS, LOG_DEPTH_VERTEX, LOG_DEPTH_VERTEX_PARS } from "./glsl.ts";
+import { BOW, NOZZLES, TIP } from "./hull.ts";
 
 export interface ThrusterInput {
   readonly clock: number;
@@ -22,18 +23,6 @@ export interface ThrusterInput {
   readonly pitchRate: number;
   readonly rollRate: number;
 }
-
-interface NozzleSpec {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly radius: number;
-}
-
-const NOZZLES: readonly [NozzleSpec, NozzleSpec] = [
-  { x: -2.6, y: -0.05, z: 7.35, radius: 0.72 },
-  { x: 2.6, y: -0.05, z: 7.35, radius: 0.72 },
-];
 
 interface EngineUnit {
   readonly root: Group;
@@ -153,9 +142,12 @@ function makeCoreDiscMaterial(): {
       uniform vec3 uColor;
       varying vec2 vUv;
       void main() {
-        float r = length(vUv - 0.5) * 2.0;
-        float glow = exp(-r * r * 3.8) * smoothstep(1.0, 0.25, r);
-        float core = exp(-r * r * 14.0) * 0.85;
+        vec2 q = vUv * 2.0 - 1.0;
+        float r = length(q);
+        float annulus = exp(-pow(abs(r - 0.73) * 9.0, 2.0));
+        float injector = 0.72 + 0.28 * cos(16.0 * atan(q.y, q.x));
+        float glow = 0.46 * exp(-r * r * 4.0) + 2.9 * annulus * injector;
+        float core = 2.2 * exp(-r * r * 18.0);
         vec3 col = mix(uColor, vec3(1.0, 0.98, 0.95), core * 0.65);
         gl_FragColor = vec4(col * (glow + core) * uPower, 1.0);
         ${LOG_DEPTH_FRAGMENT}
@@ -222,7 +214,7 @@ export class ShipThrusters {
     plumeGeometry.rotateX(Math.PI / 2);
     plumeGeometry.translate(0, 0, 0.5);
 
-    const discGeometry = new CircleGeometry(1, 24);
+    const discGeometry = new CircleGeometry(1, 64);
     const units: EngineUnit[] = [];
     for (let i = 0; i < 2; i++) {
       const root = new Group();
@@ -253,7 +245,6 @@ export class ShipThrusters {
     }
     this.#engines = [units[0]!, units[1]!];
 
-    this.#sternLight.position.set(0, -1.1, 12.2);
     this.group.add(this.#sternLight);
 
     const rcsGeometry = new CylinderGeometry(0.16, 0.03, 1.4, 10, 1, true);
@@ -266,10 +257,10 @@ export class ShipThrusters {
       this.group.add(mesh);
       return { mesh, uniformPower: mat.uniformPower };
     };
-    this.#rcsPortYaw = makeJet([-10.2, -0.35, 2.2], Math.PI / 2, 0);
-    this.#rcsStarboardYaw = makeJet([10.2, -0.35, 2.2], -Math.PI / 2, 0);
-    this.#rcsDorsalPitch = makeJet([0, 1.4, -7.8], 0, 0);
-    this.#rcsVentralPitch = makeJet([0, -1.4, -7.8], Math.PI, 0);
+    this.#rcsPortYaw = makeJet([-TIP.x, TIP.y, TIP.z], Math.PI / 2, 0);
+    this.#rcsStarboardYaw = makeJet([TIP.x, TIP.y, TIP.z], -Math.PI / 2, 0);
+    this.#rcsDorsalPitch = makeJet([0, BOW.y, BOW.z], 0, 0);
+    this.#rcsVentralPitch = makeJet([0, -BOW.y, BOW.z], Math.PI, 0);
 
     for (let i = 0; i < 2; i++) {
       const spec = NOZZLES[i]!;
@@ -278,7 +269,7 @@ export class ShipThrusters {
       unit.baseRadius = spec.radius;
       unit.core.scale.setScalar(spec.radius * 0.95);
     }
-    this.#sternLight.position.set(0, -0.1, 9.4);
+    this.#sternLight.position.set(0, 0.5, 11.5);
   }
 
   update(input: ThrusterInput): void {
@@ -294,8 +285,8 @@ export class ShipThrusters {
 
     for (let i = 0; i < 2; i++) {
       const unit = this.#engines[i]!;
-      // Turning right (+yawRate negative/positive): boost opposite side thruster subtly.
-      const sideSign = i === 0 ? 1 : -1;
+      // Positive yaw turns left, driven by the starboard engine.
+      const sideSign = Math.sign(NOZZLES[i]!.x);
       const diffTurn = Math.max(0.72, Math.min(1.28, 1 + sideSign * input.yawRate * 0.35));
       const power = (0.18 + 0.88 * thrust + 0.48 * input.boostLevel + 0.65 * highEnergy) * diffTurn;
       const len = totalLength * (0.85 + 0.15 * diffTurn);
@@ -319,7 +310,7 @@ export class ShipThrusters {
     }
 
     this.#sternLight.color.copy(this.#tmpCore);
-    this.#sternLight.intensity = (0.55 + 6.5 * thrust + 4.0 * input.boostLevel + 5.5 * highEnergy) * flicker;
+    this.#sternLight.intensity = (1.4 + 10 * thrust + 4.0 * input.boostLevel + 5.5 * highEnergy) * flicker;
 
     const rcsThreshold = 0.08;
     const portYaw =

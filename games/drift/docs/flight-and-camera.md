@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-30
+last_updated: 2026-12-13
 scope: Travel regimes, flight physics, gravitational approach tension, camera modes, dynamic scale framing, and input separation.
 ---
 
@@ -36,11 +36,15 @@ Bodies must feel dangerous and immense rather than cushioned by an invisible bum
 
 ## Camera modes and grounded framing
 
+Free orbit and zoom ease to rest. Recentering takes the short way around, even after multiple revolutions. Near a black hole, the lens tightens smoothly between 32 and 10 horizon radii. At the default field of view the shadow spans just over the full height of the view. Keeping the ship at 10 radii preserves the foreground disk and the tidal forces at that distance. The ship stays small in the frame as the lens tightens, and flying away restores the wider view.
+
 The camera decouples viewing direction from ship steering so the player is never forced to stare strictly down the ship's nose:
+
+The orbit wheel changes both chase distance and lens angle. Pulling back spreads the view to include more stars and shrinks the ship in the foreground. Recentering restores the local field of view, including the black-hole lens when applicable.
 
 - **Stable grounded chase camera:** Follows the ship smoothly at a steady close distance behind and slightly above the craft, with subtle speed pullback only during active Boost or Pulse Drive rather than jarring automatic pullback on load or near planets (which playtesting showed felt like being pushed away from worlds).
 - **Free-orbit camera:** At any time during manual flight, pulse, or autopilot, the player can freely orbit the camera around the ship, zoom in or out within a generous range (`Wheel` while orbiting), and pan across surrounding moons, rings, or black-hole lensing without altering the ship's heading. A single input (`R`) smoothly re-centers behind the ship.
-- **Cockpit view:** First-person cockpit perspective with free-look pan inside a clean forward arc, toggled seamlessly with exterior views.
+- **Cockpit view:** Press `V` to sit at the pilot's eye level. Gloved hands move with the controls under a framed canopy. The world through the canopy appears 45% larger than in chase view at the same speed and field of view setting. As the black-hole lens tightens, the difference eases to about 16% at ten horizon radii to keep the arcs visible. The controls stay the same size. Free look turns the pilot's head independently of the ship and slows with magnification.
 
 ## Input and UI separation
 

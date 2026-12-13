@@ -260,6 +260,7 @@ export class Hud {
   }
 
   update(state: HudState, camera: PerspectiveCamera): void {
+    this.#root.classList.toggle("in-cockpit", state.cameraMode === "cockpit");
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
       this.#throttlePct.textContent = "Warp";
