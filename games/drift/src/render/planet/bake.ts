@@ -11,7 +11,7 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 
 import type { Planet } from "../../universe/planets.ts";
 import { LUT_VERTEX } from "./glsl/atmosphere.ts";
-import { PLANET_NOISE } from "./glsl/noise.ts";
+import { noiseUniforms, PLANET_NOISE } from "./glsl/noise.ts";
 import { BAKE_SIZE, FIELDS } from "./glsl/surfaces.ts";
 
 // Each texel's direction from the planet's centre, by the cube map conventions of OpenGL, and the coarse
@@ -39,14 +39,14 @@ const BAKE_FRAGMENT = /* glsl */ `
   }
 `;
 
-const material = new ShaderMaterial({
-  uniforms: { face: { value: 0 }, field: { value: 0 }, kind: { value: 0 }, seed: { value: 0 } },
+export const bakeMaterial = new ShaderMaterial({
+  uniforms: { ...noiseUniforms(), face: { value: 0 }, field: { value: 0 }, kind: { value: 0 }, seed: { value: 0 } },
   vertexShader: LUT_VERTEX,
   fragmentShader: BAKE_FRAGMENT,
   depthTest: false,
   depthWrite: false,
 });
-const quad = new FullScreenQuad(material);
+const quad = new FullScreenQuad(bakeMaterial);
 
 function bakeTarget(): WebGLCubeRenderTarget {
   return new WebGLCubeRenderTarget(BAKE_SIZE, {
@@ -83,7 +83,7 @@ export class PlanetBake {
     const target = renderer.getRenderTarget();
     const activeFace = renderer.getActiveCubeFace();
     const level = renderer.getActiveMipmapLevel();
-    const u = material.uniforms;
+    const u = bakeMaterial.uniforms;
     u["kind"]!.value = kind;
     u["seed"]!.value = seed;
     for (const [field, output] of this.#targets.entries()) {

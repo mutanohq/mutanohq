@@ -1,6 +1,7 @@
 import { BackSide, CustomBlending, type IUniform, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial } from "three";
 
 import { LOG_DEPTH_FRAGMENT, LOG_DEPTH_FRAGMENT_PARS, LOG_DEPTH_VERTEX, LOG_DEPTH_VERTEX_PARS } from "../glsl.ts";
+import { TURBULENCE } from "../turbulence.ts";
 import { ATMOSPHERE_MARCH, ATMOSPHERE_PARS } from "./glsl/atmosphere.ts";
 import { GIANT } from "./glsl/giant.ts";
 import { PLANET_NOISE } from "./glsl/noise.ts";
@@ -46,6 +47,7 @@ const SURFACE_FRAGMENT = /* glsl */ `
   ${LOG_DEPTH_FRAGMENT_PARS}
   ${VIEW_PARS}
   ${PLANET_NOISE}
+  ${TURBULENCE}
   ${ATMOSPHERE_PARS}
   ${ATMOSPHERE_MARCH}
   ${FIELDS}
@@ -88,8 +90,10 @@ const SURFACE_FRAGMENT = /* glsl */ `
       vec3 up = p / r;
       float gap = r - 1.0 - groundHeight(viewToPlanet * up, t * pixelAngle);
       if (gap <= 1e-7 * t) {
-        // Between the last point above the ground and this one below it.
-        return i == 0 ? t : lastT + (t - lastT) * lastGap / (lastGap - gap);
+        // Interpolate only after crossing. Two positive gaps can round to
+        // the same value at the limb, making the secant undefined.
+        if (i == 0 || gap >= 0.0) return t;
+        return lastT + (t - lastT) * lastGap / (lastGap - gap);
       }
       lastT = t;
       lastGap = gap;
@@ -140,22 +144,29 @@ const SURFACE_FRAGMENT = /* glsl */ `
     float footprint = t * pixelAngle / max(-dot(n, ray), 0.25);
 
     Surface s;
-    if (kind == 0) s = rockySurface(n, footprint);
-    else if (kind == 1) s = lavaSurface(n, footprint);
-    else if (kind == 2) s = oceanSurface(n, footprint);
-    else if (kind == 3) s = iceSurface(n, footprint);
-    else {
+    #if SURFACE_KIND == 0
+      s = rockySurface(n, footprint);
+    #elif SURFACE_KIND == 1
+      s = lavaSurface(n, footprint);
+    #elif SURFACE_KIND == 2
+      s = oceanSurface(n, footprint);
+    #elif SURFACE_KIND == 3
+      s = iceSurface(n, footprint);
+    #else
       s.albedo = giantAlbedo(n, footprint);
       s.normal = n;
       s.emission = vec3(0.0);
       s.water = 0.0;
-    }
+    #endif
     float cover = 0.0;
     if (clouds > 0.0) {
       float thickness;
       vec3 relief;
-      cover = cloudCover(n, footprint, thickness, relief);
-      s.albedo = mix(s.albedo, vec3(0.95) * (0.7 + 0.3 * thickness), cover);
+      // Follow the view ray to the deck so it moves against the coast below.
+      vec3 top = normalize(n - ray * (0.0015 / max(-dot(n, ray), 0.14)));
+      cover = cloudCover(top, footprint, thickness, relief);
+      vec3 cloudLight = mix(vec3(0.36, 0.43, 0.54), vec3(1.0, 0.985, 0.96), thickness);
+      s.albedo = mix(s.albedo, cloudLight, cover);
       s.normal = normalize(mix(s.normal, relief, cover));
       s.water *= 1.0 - cover;
     }
@@ -170,7 +181,8 @@ const SURFACE_FRAGMENT = /* glsl */ `
     // Sunglint off the sea, held under the bloom's threshold: from low orbit it spans hundreds of kilometres,
     // and brighter it would wash the whole view out.
     float glint = pow(max(dot(reflect(-sunDirection, s.normal), -ray), 0.0), 60.0);
-    color += s.water * glint * sunlight * 0.45;
+    float fresnel = pow(1.0 - clamp(dot(-ray, n), 0.0, 1.0), 4.0);
+    color += s.water * glint * sunlight * (0.42 + 1.6 * fresnel);
     color += s.emission;
 
     if (hasAtmosphere) {
@@ -218,6 +230,7 @@ const SHELL_FRAGMENT = /* glsl */ `
 
 export function surfaceMaterial(uniforms: Record<string, IUniform>): ShaderMaterial {
   return new ShaderMaterial({
+    defines: { SURFACE_KIND: 0, HAS_BAKE: "false" },
     side: BackSide,
     uniforms,
     vertexShader: VERTEX,

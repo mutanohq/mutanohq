@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-30
+last_updated: 2026-12-13
 scope: Lighting contrast, ship reflections, starfields and nebulae, planetary surfaces and rings, black-hole visuals, and procedural Web Audio.
 ---
 
@@ -18,7 +18,7 @@ Space has no global ambient light. Drift renders lighting in high dynamic range 
 
 ## Ship rendering and environment reflections
 
-The player's ship is the constant human-scale reference point on screen and must feel solid and metallic:
+The player's ship is the constant human-scale reference point on screen. Drift's original survey craft has swept wings, twin canted fins, a glazed flight deck and two engines. Each engine and maneuvering jet shares a mounting point with the hull so its exhaust stays attached through a bank or roll.
 
 - **Dynamic environment reflections (IBL):** A lightweight real-time environment cubemap or analytical multi-source reflection rig captures the current star, nearby planet hemisphere, ring glow, nebula backdrop, and accretion disk so metallic and glass hull surfaces reflect the actual world around them.
 - **Reactive engine plumes, RCS jets, and hull lighting:** Twin volumetric additive thruster plumes flare from subtle pilot glow at rest to roaring white-amber boost jets and electric cyan Pulse/Hyperdrive exhaust, casting dynamic stern bounce light onto rear tail fins alongside subtle wingtip/bow RCS jets on maneuvers and zero-G idle micro-float. Direct starlight and eclipse occlusion hit the hull cleanly without cheap constant fill.
@@ -32,6 +32,8 @@ Interstellar space should look deep, crisp, and structured rather than cluttered
 - **Local space-dust motion field:** Subtle wrapping dust motes move past the ship inside a local volume around the camera, stretching softly with velocity and tinting inside nebulae so speed and scale are immediately legible without cluttering space.
 - **Raymarched 3D volumetric nebulae:** Reachable system-scale gas and dark-dust clouds march jittered 3D volumetric density in view space with analytical planet and star occlusion, so planets and black holes physically emerge out of fog as the ship flies through the cloud rather than looking like flat background billboards.
 
+The corona follows the true stellar limb, even when a close star sits at the edge of the frame. Inside a nebula, bright filaments scatter light, dark knots obscure the stars behind them, and nearby dust picks up the cloud's color. The diffuse gas causes no flight drag.
+
 ## Planetary surfaces, atmospheres, and rings
 
 Planetary close-ups must sustain scrutiny from thousands of kilometres down to orbital skim altitudes:
@@ -43,6 +45,10 @@ Planetary close-ups must sustain scrutiny from thousands of kilometres down to o
 ## Black holes as the terror centerpiece
 
 Black holes are Drift's defining emotional set piece and must feel violently luminous and deeply unsettling:
+
+Starlight stretches during charge and fades as the ship slows. During a jump to a black hole, faint wisps build from the start of transit. Dense strands hide the stars first, with gaps closing as the ship enters the cloud. Backlighting picks out the disk through those gaps as they reopen, then the last wisps recede to expose the shadow and the bright arcs. The reveal follows the exit glide so an upgraded drive still finishes the sequence at arrival. Interrupting transit lets the streaks and dust fade from their current intensity.
+
+Lensing follows the observer. Seen nearly edge-on, the far side of the disk appears above and below the shadow. Looking down the disk axis brings the arcs together into a ring. The inner gas streams faster than the outer clouds, and its folds change the brightness along the arcs. Bare holes retain a cold, faint rim without the hot disk.
 
 - **Absolute horizon void:** Inside the shadow boundary, zero light escapes into obsidian darkness; the surrounding photon sphere forms a needle-sharp golden hairline separated by a dark smoky gap from the inner plasma disk.
 - **Interstellar two-zone accretion disk:** Disks sit nearly galactic-horizontal with a subtle tilt so every encounter opens across a razor-sharp horizontal cut with sweeping upper and lower gravitationally lensed arches. An incandescent copper-amber-cream inner plasma core transitions outward into cool dark-to-silver stormy mist clouds, with mass-independent Keplerian orbital streaming keeping rings visibly alive.

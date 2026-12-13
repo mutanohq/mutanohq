@@ -13,7 +13,8 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 
 import type { BlackHole } from "../universe/bodies.ts";
 import type { Vec3 } from "../universe/position.ts";
-import { BLACKBODY, NOISE } from "./glsl.ts";
+import { BLACKBODY } from "./glsl.ts";
+import { turbulence, TURBULENCE } from "./turbulence.ts";
 
 function normalized(vector: Vec3): Vec3 {
   const length = Math.hypot(vector[0], vector[1], vector[2]);
@@ -28,17 +29,17 @@ function cross(a: Vec3, b: Vec3): Vec3 {
 // 2Rs/b stands in, off by about 2.9/b² radians, which is under 0.02 degrees past the march sphere.
 const MARCH_RADIUS = 120;
 // Enough for a ray to fall in from the march sphere, wind round the photon sphere, and climb back out.
-const MAX_STEPS = 220;
+const MAX_STEPS = 176;
 // Balanced Doppler contrast so both halves of the horizontal ring and both lensed arches shine like Gargantua.
-const DISK_EXPOSURE = 0.85;
-const DISK_BEAMING = 1.45;
+const DISK_EXPOSURE = 4.6;
+const DISK_BEAMING = 2.25;
 const SKY_RESOLUTION = 1024;
 // The pass starts fading in once lensing or the disk spans this many pixels, eliminating abrupt pop-in.
 const ACTIVE_PIXELS = 0.4;
 const FULL_LENS_PIXELS = 3.5;
 
 const fragmentShader = /* glsl */ `
-  ${NOISE}
+  ${TURBULENCE}
   ${BLACKBODY}
   uniform sampler2D tDiffuse;
   uniform samplerCube tSky;
@@ -83,51 +84,78 @@ const fragmentShader = /* glsl */ `
   }
 
   // h is the ray's angular momentum per unit energy, traced backward from the camera.
+  // Advect two overlapping patches. Reset each one while its weight is zero
+  // so differential rotation cannot wind the texture into lines over time.
+  vec3 stream(vec3 c, float age) {
+    float r = max(length(c), diskEdges.x);
+    float angle = atan(dot(c, diskBasis2), dot(c, diskBasis1))
+      - age * 0.38 * pow(diskEdges.x / r, 1.5);
+    return vec3(cos(angle), sin(angle), r);
+  }
+
+  vec3 gasAt(vec3 flow) {
+    float billow = cloudsAt(flow * vec3(6.0, 6.0, 1.8));
+    vec3 eddies = flow * vec3(24.0, 24.0, 5.8);
+    float gas = cloudsAt(eddies + 2.4 * billow);
+    float fine = cloudsAt(eddies * 3.6 + 3.5 * gas);
+    return vec3(billow, gas, fine);
+  }
+
+  float sheetHeight(vec3 p) {
+    float r = length(p);
+    float edge = 1.0 - smoothstep(diskEdges.x, diskEdges.x * 2.4, r);
+    if (edge <= 0.0) return 0.0;
+    vec2 q = vec2(dot(p, diskBasis1), dot(p, diskBasis2));
+    float angle = -0.29 * clock;
+    q = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * q;
+    return edge * (field(vec3(q * 1.8, clock * 0.19)) - 0.5) * 0.078;
+  }
+
   vec4 diskSample(vec3 c, vec3 h, int crossings) {
     float r = length(c);
     if (r < diskEdges.x * 0.94 || r > diskEdges.y) return vec4(0.0);
     float rSafe = max(r, diskEdges.x * 0.95);
     float omega = sqrt(0.5 / (rSafe * rSafe * rSafe));
     // Mass-independent Keplerian flow so stellar and supermassive rings visibly swirl alike.
-    float visualOmega = 1.65 * pow(diskEdges.x / rSafe, 1.25);
-    float angle = atan(dot(c, diskBasis2), dot(c, diskBasis1));
-    float swirl1 = angle - visualOmega * clock + 3.2 * log(rSafe);
-    float swirl2 = angle - (visualOmega * 0.55) * clock + 1.8 * log(rSafe);
-
-    vec3 q1 = vec3(cos(swirl1) * 2.4, sin(swirl1) * 2.4, r * 3.8);
-    vec3 q2 = vec3(cos(swirl2) * 4.2, sin(swirl2) * 4.2, r * 8.0);
-    float gas = fbm(q1, 4);
-    float fine = fbm(q2, 3);
+    float cycle = fract(clock / 7.0);
+    vec3 a = gasAt(stream(c, (cycle - 0.5) * 7.0));
+    vec3 b = gasAt(stream(c, (fract(cycle + 0.5) - 0.5) * 7.0));
+    vec3 textureGas = mix(a, b, smoothstep(0.0, 0.5, abs(cycle - 0.5)));
+    float billow = textureGas.x;
+    float gas = textureGas.y;
+    float fine = textureGas.z;
+    float density = 0.46 * billow + 0.34 * gas + 0.2 * fine;
 
     float gRaw = sqrt(max(1.0 - 1.5 / rSafe, 0.08)) / max(1.0 + omega * dot(h, diskNormal), 0.38);
     float g = clamp(gRaw * mix(1.0, min(observerBoost, 1.35), 0.45), 0.65, 1.42);
 
     // Zone A: blazing fiery plasma core & streaked vertical arches (inner -> plasmaOuter).
-    float plasmaOuter = min(diskEdges.y * 0.44, diskEdges.x * 2.35);
-    float innerEnv = smoothstep(diskEdges.x * 0.96, diskEdges.x * 1.12, r) * (1.0 - smoothstep(plasmaOuter * 0.62, plasmaOuter * 1.12, r));
-    float innerHot = exp(-max(r - diskEdges.x, 0.0) * 0.55);
-    float strata = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(r * 3.8 + gas * 4.5), 1.6);
-    float streak = smoothstep(0.18, 0.85, 0.55 * gas + 0.45 * fine) * strata;
-
-    float heat = clamp(innerHot * 0.62 + streak * 0.55, 0.0, 1.0) * pow(g, 0.85);
-    vec3 copper = vec3(0.72, 0.19, 0.04);
-    vec3 amber = vec3(1.0, 0.56, 0.16);
-    vec3 cream = vec3(1.0, 0.90, 0.70);
+    float plasmaOuter = diskEdges.x * 1.65;
+    float ridge = r + (billow - 0.5) * 0.95 + (gas - 0.5) * 0.38;
+    float innerEnv = smoothstep(diskEdges.x * 0.94, diskEdges.x, r)
+      * smoothstep(diskEdges.x * 0.94, diskEdges.x * 1.08, ridge)
+      * (1.0 - smoothstep(diskEdges.x * 1.12, plasmaOuter, ridge));
+    float innerHot = exp(-max(ridge - diskEdges.x, 0.0) * 1.75);
+    float streak = smoothstep(0.31, 0.69, density) * (0.5 + fine);
+    float heat = clamp(innerHot * 0.65 + streak * 0.7, 0.0, 1.0) * pow(g, 0.65);
+    vec3 copper = vec3(0.82, 0.12, 0.05);
+    vec3 amber = vec3(1.0, 0.42, 0.21);
+    vec3 cream = vec3(1.0, 0.92, 0.76);
     vec3 tempTint = mix(vec3(1.0), blackbody(diskTemperature), 0.35);
     vec3 plasmaCol = mix(copper, amber, smoothstep(0.05, 0.68, heat));
     plasmaCol = mix(plasmaCol, cream, smoothstep(0.65, 1.0, heat)) * tempTint;
 
-    float haloBoost = crossings > 0 ? 1.2 : 1.0;
-    vec3 plasmaLight = plasmaCol * DISK_EXPOSURE * (0.42 + 1.45 * streak + 0.85 * innerHot) * pow(g, DISK_BEAMING) * haloBoost;
-    float plasmaAlpha = clamp(innerEnv * (0.28 + 1.35 * streak + 0.45 * innerHot), 0.0, 0.95);
+    float haloBoost = crossings > 0 ? 1.65 : 1.0;
+    vec3 plasmaLight = plasmaCol * DISK_EXPOSURE * (0.05 + 3.2 * streak * streak + 0.48 * innerHot) * pow(g, DISK_BEAMING) * haloBoost;
+    float plasmaAlpha = clamp(innerEnv * (0.1 + 1.12 * streak + 0.21 * innerHot), 0.0, 0.95);
 
     // Zone B: cool dark-to-silver stormy cloud sheet spanning the outer disk.
     float outerEnv = smoothstep(plasmaOuter * 0.70, plasmaOuter * 1.02, r) * (1.0 - smoothstep(diskEdges.y * 0.52, diskEdges.y, r));
-    float mistBands = smoothstep(0.24, 0.80, 0.60 * gas + 0.40 * fine);
+    float mistBands = smoothstep(0.29, 0.7, density);
     float warmProximity = 1.0 - smoothstep(plasmaOuter * 0.75, plasmaOuter * 1.45, r);
-    vec3 coolMist = mix(vec3(0.04, 0.048, 0.062), vec3(0.22, 0.25, 0.29), mistBands);
-    coolMist += vec3(0.55, 0.30, 0.11) * warmProximity * mistBands * 0.35;
-    float outerAlpha = clamp(outerEnv * (0.18 + 0.62 * mistBands), 0.0, 0.76);
+    vec3 coolMist = mix(vec3(0.001, 0.0015, 0.003), vec3(0.031, 0.052, 0.081), mistBands);
+    coolMist += vec3(0.23, 0.11, 0.065) * warmProximity * mistBands * mistBands;
+    float outerAlpha = outerEnv * (0.18 + 0.6 * mistBands);
 
     float totalAlpha = clamp(plasmaAlpha + outerAlpha * (1.0 - plasmaAlpha), 0.0, 0.96) * diskVisibility;
     vec3 totalLight = (plasmaLight * plasmaAlpha + coolMist * outerAlpha * (1.0 - plasmaAlpha)) * diskVisibility;
@@ -149,8 +177,42 @@ const fragmentShader = /* glsl */ `
     return sky * boost * tint;
   }
 
+  // Extinction accumulates through the approaching dust. Bright plasma can
+  // break through the thinner parts before the foreground clears.
+  vec3 shroud(vec3 light, vec3 ray, float glow) {
+    if (revealFog <= 0.0 && ambientMist <= 0.0) return light;
+    vec3 drift = vec3(clock * 0.069, 0.0, -clock * 0.087);
+    vec3 p = ray * (3.8 + 1.2 * revealClear) + drift;
+    float billow = cloudsAt(p);
+    float wisp = cloudsAt(p * 3.4 + billow * 2.7 + drift);
+    float curls = cloudsAt(p * 9.0 + wisp * 3.5);
+    float density = smoothstep(0.16, 0.82, 0.48 * billow + 0.36 * wisp + 0.16 * curls);
+    float veil = smoothstep(0.19, 0.76, density);
+    // Stagger the closing and reopening of gaps without a second, uniform
+    // fade over the whole sky. Thin strands transmit the disk first.
+    float gap = 1.0 - revealFog;
+    float through = gap / (gap + revealFog * mix(0.28, 1.85, veil));
+    float ambient = exp(-(0.18 + 2.4 * veil) * 1.25 * ambientMist);
+    float cloud = through * through;
+    float transmission = ambient * cloud;
+    float scatter = 4.0 * transmission * (1.0 - transmission);
+    // Unlit dust gathers gradually. Only disk light should flare in thin fog.
+    float lit = (1.0 - ambient) * cloud + (1.0 - cloud) * revealClear * revealFog;
+    vec3 smoke = vec3(0.028, 0.044, 0.069) * (0.35 + density) * (4.0 * transmission * lit);
+    vec3 forward = mix(vec3(0.17, 0.23, 0.31), vec3(0.95, 0.61, 0.34), glow);
+    float backlight = revealFog * (0.012 + 0.084 * wisp) * density;
+    float dust = (1.0 - ambient) * cloud + (1.0 - cloud) * revealFog;
+    return light * transmission + smoke + forward * glow * (scatter * (0.25 + wisp) + backlight)
+      + vec3(0.036, 0.057, 0.089) * density * (0.2 + wisp) * dust;
+  }
+
   void main() {
     vec3 rayDir = normalize(viewToWorld * vec3((vUv * 2.0 - 1.0) * tanHalf, -1.0));
+    vec3 raw = texture2D(tDiffuse, vUv).rgb;
+    if (lensStrength <= 0.0) {
+      gl_FragColor = vec4(shroud(raw, rayDir, 0.0), 1.0);
+      return;
+    }
     vec3 d = rayDir;
     vec3 x = -hole;
     float distance = length(hole);
@@ -159,7 +221,6 @@ const fragmentShader = /* glsl */ `
     vec4 disk = vec4(0.0);
     vec3 volGlow = vec3(0.0);
     bool captured = false;
-    float minR = distance;
     int crossings = 0;
 
     bool enters = distance < MARCH_RADIUS || (s > 0.0 && b < MARCH_RADIUS);
@@ -185,24 +246,22 @@ const fragmentShader = /* glsl */ `
       vec3 v = d * inversesqrt(1.0 - dot(c0, c0) / (r0 * r0 * r0));
       vec3 h = cross(x, v);
       float h2 = dot(h, h);
-      minR = r0;
+      float dPlane = dot(x, diskNormal) - hasDisk * sheetHeight(x);
       for (int i = 0; i < ${MAX_STEPS}; i++) {
         float r = length(x);
-        minR = min(minR, r);
         if (r < 1.0) { captured = true; break; }
         if (r > MARCH_RADIUS && dot(x, v) > 0.0) break;
         if (disk.a > 0.98) break;
 
         float vLen = max(length(v), 1e-4);
-        float dt = clamp(0.05 * r / vLen, 0.005, 60.0);
+        float dt = 0.115 * r / vLen;
         if (r < 5.0) {
-          dt = min(dt, max(0.005, 0.032 * r / vLen));
+          dt = 0.038 * r / vLen;
         }
-        float dPlane = dot(x, diskNormal);
         float absPlane = abs(dPlane);
-        if (hasDisk > 0.5 && absPlane < 2.4 && r < diskEdges.y * 1.15) {
-          dt = min(dt, max(0.012, 0.35 * max(absPlane, 0.12) / vLen));
-        }
+        // Interpolate crossings below. Shrinking steps along a grazing ray exhausts the march
+        // before it reaches the far side of the disk, cutting both arches off at the equator.
+        if (r < 12.0) dt = min(dt, 0.065 * r / vLen);
 
         vec3 a = -1.5 * h2 * x / pow(r, 5.0);
         vec3 next = x + v * dt + 0.5 * a * dt * dt;
@@ -211,7 +270,7 @@ const fragmentShader = /* glsl */ `
         v += 0.5 * (a + an) * dt;
 
         if (hasDisk > 0.5) {
-          float d1 = dot(next, diskNormal);
+          float d1 = dot(next, diskNormal) - sheetHeight(next);
           if (dPlane * d1 < 0.0) {
             vec3 crossing = mix(x, next, dPlane / (dPlane - d1));
             vec4 emitted = diskSample(crossing, h, crossings);
@@ -219,23 +278,31 @@ const fragmentShader = /* glsl */ `
             disk.a += (1.0 - disk.a) * emitted.a;
             crossings += 1;
           }
-          float plasmaOuter = min(diskEdges.y * 0.44, diskEdges.x * 2.35);
+          dPlane = d1;
+          float plasmaOuter = diskEdges.x * 1.65;
           if (r > diskEdges.x * 0.96 && r < plasmaOuter) {
-            float H_plasma = 0.07 + 0.015 * r;
+            float H_plasma = 0.055 + 0.018 * r;
             if (absPlane < H_plasma * 2.5) {
-              float radialEnv = smoothstep(diskEdges.x * 0.96, diskEdges.x * 1.12, r) * (1.0 - smoothstep(plasmaOuter * 0.62, plasmaOuter, r));
+              float radialEnv = smoothstep(diskEdges.x * 0.96, diskEdges.x * 1.06, r) * (1.0 - smoothstep(diskEdges.x * 1.12, plasmaOuter, r));
               float stepDist = min(length(next - x), 1.2);
-              float haze = exp(-(absPlane * absPlane) / (H_plasma * H_plasma)) * radialEnv * stepDist * 0.018 * diskVisibility;
+              float haze = exp(-(absPlane * absPlane) / (H_plasma * H_plasma)) * radialEnv * stepDist * 0.25 * diskVisibility;
               volGlow += (1.0 - disk.a) * vec3(1.0, 0.58, 0.2) * haze;
             }
           }
           if (r > plasmaOuter * 0.80 && r < diskEdges.y) {
-            float H_mist = 0.10 + 0.028 * r;
+            float H_mist = 0.08 + 0.023 * r;
             if (absPlane < H_mist * 2.5) {
               float mistEnv = smoothstep(plasmaOuter * 0.80, plasmaOuter * 1.08, r) * (1.0 - smoothstep(diskEdges.y * 0.55, diskEdges.y, r));
               float stepDist = min(length(next - x), 1.5);
-              float mist = exp(-(absPlane * absPlane) / (H_mist * H_mist)) * mistEnv * stepDist * 0.012 * diskVisibility;
-              volGlow += (1.0 - disk.a) * vec3(0.11, 0.13, 0.16) * mist;
+              vec3 p = vec3(dot(x, diskBasis1), dot(x, diskBasis2), dot(x, diskNormal) * 2.5);
+              float turn = clock * 0.045;
+              p.xy = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * p.xy;
+              float vapor = cloudsAt(p * 6.0);
+              float cloud = smoothstep(0.26, 0.76, cloudsAt(p * 18.0 + vapor * 3.0));
+              float mist = exp(-dPlane * dPlane / (H_mist * H_mist)) * mistEnv * stepDist * cloud * diskVisibility;
+              vec3 lit = mix(vec3(0.035, 0.055, 0.09), vec3(0.52, 0.3, 0.15), min(1.0, exp(-1.25 * (r - plasmaOuter))));
+              volGlow += (1.0 - disk.a) * lit * mist * (0.16 + 0.48 * vapor);
+              disk.a += (1.0 - disk.a) * (1.0 - exp(-mist * 0.23));
             }
           }
         }
@@ -247,11 +314,19 @@ const fragmentShader = /* glsl */ `
     }
 
     vec3 behind = captured ? vec3(0.0) : background(d);
-    if (!captured && enters) {
-      // Needle-sharp golden photon sphere ring just outside r = 1.5 Rs contrasting against pure black.
-      float ringGap = max(minR - 1.5, 0.0);
-      float photon = exp(-pow(ringGap * 22.0, 2.0)) * (hasDisk > 0.5 ? 2.2 : 1.1);
-      vec3 photonTint = hasDisk > 0.5 ? vec3(1.0, 0.84, 0.56) : vec3(0.75, 0.86, 1.0);
+    // The critical impact parameter is 3 sqrt(3) / 2. Filter the filament in pixel units,
+    // independently of how many integration steps a particular ray needed.
+    float ringGap = b * observerBoost - 2.598076;
+    float pixel = max(fwidth(ringGap), 0.0001);
+    if (s > 0.0 && enters) {
+      float edge = abs(ringGap) / pixel;
+      vec3 normal = normalize(cross(hole, rayDir) + vec3(1e-8));
+      float approach = dot(normal, diskNormal);
+      float emission = 0.012 + 1.65 * pow(cloudsAt(normal * 4.0 + clock * 0.1), 4.0)
+        + 3.2 * pow(abs(approach), 7.0);
+      float photon = (1.85 * exp(-edge * edge * 1.65) + 0.06 * exp(-edge * 0.18))
+        * mix(0.14, emission * (1.0 + approach * 0.45), hasDisk) * (1.0 - smoothstep(0.15, 1.0, pixel));
+      vec3 photonTint = hasDisk > 0.5 ? vec3(1.0, 0.53, 0.22) : vec3(0.75, 0.86, 1.0);
       behind += photonTint * photon;
     }
     vec3 finalColor = disk.rgb + volGlow + (1.0 - disk.a) * behind;
@@ -264,27 +339,16 @@ const fragmentShader = /* glsl */ `
       finalColor.b *= 1.0 - edge * dread * 0.05;
     }
 
-    if (revealFog > 0.002 || ambientMist > 0.002) {
-      vec3 holeDir = distance > 1e-6 ? hole / distance : vec3(0.0, 0.0, -1.0);
-      vec3 pCloud1 = rayDir * 2.6 + vec3(revealClear * 1.4 + clock * 0.07, -revealClear * 0.35 - clock * 0.04, clock * 0.03);
-      vec3 pCloud2 = rayDir * 5.8 + vec3(revealClear * 2.3 + clock * 0.11, revealClear * 0.45, -clock * 0.05);
-      float c1 = fbm(pCloud1, 4);
-      float c2 = fbm(pCloud2, 3);
-      float cloudTex = 0.62 * c1 + 0.38 * c2;
-      float centerDist = acos(clamp(dot(rayDir, holeDir), -1.0, 1.0));
-      float threshold = mix(0.18, 1.15, smoothstep(0.0, 1.0, revealClear)) - centerDist * 0.22 * smoothstep(0.15, 0.85, revealClear);
-      float veilMask = smoothstep(threshold - 0.16, threshold + 0.26, cloudTex);
-      float cloudCover = clamp(revealFog * veilMask * 0.97 + ambientMist * smoothstep(0.42, 0.82, cloudTex) * 0.35, 0.0, 0.97);
-      float luma = dot(finalColor, vec3(0.299, 0.587, 0.114));
-      float edgeRim = smoothstep(0.05, 0.55, cloudCover) * (1.0 - smoothstep(0.55, 0.96, cloudCover));
-      vec3 darkCloud = vec3(0.005, 0.006, 0.009);
-      vec3 silverSmoke = vec3(0.18, 0.21, 0.25) * edgeRim * (0.25 + 0.75 * smoothstep(0.0, 1.2, luma));
-      vec3 amberBleed = (hasDisk > 0.5 ? vec3(0.95, 0.52, 0.18) : vec3(0.45, 0.62, 0.92)) * smoothstep(0.4, 2.2, luma) * edgeRim * 0.42;
-      finalColor = finalColor * (1.0 - cloudCover) + (darkCloud + silverSmoke + amberBleed) * cloudCover;
-    }
-
-    vec3 raw = texture2D(tDiffuse, vUv).rgb;
-    gl_FragColor = vec4(mix(raw, finalColor, lensStrength), 1.0);
+    float equator = exp(-abs(dot(rayDir, diskNormal)) * 21.0);
+    float arc = exp(-abs(ringGap - 0.97) * 1.2) * max(0.0, s / distance);
+    float glow = hasDisk * diskVisibility * lensStrength * min(1.0, 0.24 * equator + 0.9 * arc);
+    float haze = cloudsAt(rayDir * 23.0 + clock * 0.14);
+    float veil = smoothstep(0.31, 0.72, cloudsAt(rayDir * 8.0 + 1.9 * haze + clock * 0.064));
+    float nearDisk = 1.0 - smoothstep(13.0, 32.0, distance);
+    float halo = glow * nearDisk * (0.45 + 0.55 * veil);
+    finalColor *= 1.0 - 0.84 * veil * nearDisk * hasDisk * diskVisibility;
+    finalColor += vec3(0.52, 0.47, 0.43) * halo * halo * 0.38;
+    gl_FragColor = vec4(shroud(mix(raw, finalColor, lensStrength), rayDir, glow), 1.0);
   }
 `;
 
@@ -306,6 +370,7 @@ export class BlackHoleLens {
     const material = new ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
+        turbulentField: { value: turbulence },
         tSky: { value: this.#cubeTarget.texture },
         viewToWorld: { value: this.#viewToWorld },
         worldToView: { value: this.#worldToView },
@@ -366,13 +431,24 @@ export class BlackHoleLens {
         chosen = entry;
       }
     }
-    this.pass.enabled = chosen !== null;
+    // Transit can reach the dust before the target spans a pixel.
+    const uniforms = this.pass.material.uniforms;
+    uniforms["revealFog"]!.value = options.revealFog ?? 0;
+    uniforms["revealClear"]!.value = options.revealClear ?? 0;
+    uniforms["ambientMist"]!.value = options.ambientMist ?? 0;
+    uniforms["clock"]!.value = clock;
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    uniforms["tanHalf"]!.value = [tanHalf * camera.aspect, tanHalf];
+    camera.updateMatrixWorld();
+    this.#viewToWorld.setFromMatrix4(camera.matrixWorld);
+    this.#worldToView.copy(this.#viewToWorld).transpose();
+    this.pass.enabled = chosen !== null || (options.revealFog ?? 0) > 0;
     if (!chosen) {
       this.#skyReady = false;
+      uniforms["lensStrength"]!.value = 0;
       return null;
     }
     const { hole, offset } = chosen;
-    const uniforms = this.pass.material.uniforms;
     uniforms["hole"]!.value = offset.map((value) => value / hole.radius);
     uniforms["hasDisk"]!.value = hole.disk ? 1 : 0;
     if (hole.disk) {
@@ -393,16 +469,7 @@ export class BlackHoleLens {
     const strength = Math.min(1, Math.max(0, (maxPixels - ACTIVE_PIXELS) / (FULL_LENS_PIXELS - ACTIVE_PIXELS)));
     uniforms["observerBoost"]!.value = radii < MARCH_RADIUS ? 1 / Math.sqrt(1 - 1 / Math.max(radii, 1.01)) : 1;
     uniforms["dread"]!.value = options.dread;
-    uniforms["revealFog"]!.value = options.revealFog ?? 0;
-    uniforms["revealClear"]!.value = options.revealClear ?? 0;
-    uniforms["ambientMist"]!.value = options.ambientMist ?? 0;
     uniforms["lensStrength"]!.value = strength;
-    uniforms["clock"]!.value = clock;
-    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
-    uniforms["tanHalf"]!.value = [tanHalf * camera.aspect, tanHalf];
-    camera.updateMatrixWorld();
-    this.#viewToWorld.setFromMatrix4(camera.matrixWorld);
-    this.#worldToView.copy(this.#viewToWorld).transpose();
     this.#updateSky(renderer, scene);
     return hole;
   }

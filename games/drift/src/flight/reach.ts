@@ -5,7 +5,7 @@ import type { Obstacle } from "./governor.ts";
 
 // How close the ship may come to each kind of body, in its radii. A star's surface still looks right at this
 // distance; a black hole's is where the sky is already folded around it.
-const STAR_SAFE = 1.6;
+const STAR_SAFE = 1.05;
 const BLACK_HOLE_SAFE = 2.6;
 // A solid world lets the ship skim low orbit a few dozen kilometres above its peaks so the horizon fills
 // the screen; a giant keeps clear just over its cloud tops.
@@ -44,7 +44,7 @@ export function obstacleOf(body: Body, offset: Vec3): Obstacle {
   switch (body.kind) {
     case "star": {
       const safeRadius = STAR_SAFE * body.radius;
-      return { offset, safeRadius, influenceRadius: STAR_INFLUENCE * body.radius, cushion: safeRadius };
+      return { offset, safeRadius, influenceRadius: STAR_INFLUENCE * body.radius, cushion: 0.05 * body.radius };
     }
     case "planet":
       return {
@@ -62,14 +62,13 @@ export function obstacleOf(body: Body, offset: Vec3): Obstacle {
   }
 }
 
-// Where the autopilot stops to look: close enough that worlds loom imposingly, ring systems fit in frame,
-// and black holes dominate the view.
+// At the default 66° vertical FOV a star spans the frame and a planet spills over both edges.
 export function viewingDistance(body: Body): number {
   switch (body.kind) {
     case "star":
-      return 5 * body.radius;
+      return 1.72 * body.radius;
     case "planet":
-      return (body.ring ? 1.55 * body.ring.outer : 1.55) * body.radius;
+      return 1.25 * body.radius;
     case "black-hole":
       return BLACK_HOLE_VIEWING * body.radius;
     case "nebula":

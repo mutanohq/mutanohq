@@ -82,6 +82,7 @@ export interface HudState {
   readonly pull: boolean;
   readonly scan: ScanState;
   readonly signals?: readonly HudSignal[];
+  readonly guidingId: number | null;
 }
 
 export interface ToastAction {
@@ -147,6 +148,7 @@ export class Hud {
   readonly #gravClock = element("hud-grav-clock");
 
   readonly #marker = element("hud-target");
+  readonly #bracket = element("hud-bracket");
   readonly #targetName = element("hud-target-name");
   readonly #targetKind = element("hud-target-kind");
   readonly #targetDistance = element("hud-target-distance");
@@ -260,6 +262,7 @@ export class Hud {
   }
 
   update(state: HudState, camera: PerspectiveCamera): void {
+    this.#root.classList.toggle("in-cockpit", state.cameraMode === "cockpit");
     if (state.warpPhase !== "idle") {
       this.#speed.textContent = WARP_LABELS[state.warpPhase];
       this.#throttlePct.textContent = "Warp";
@@ -330,6 +333,8 @@ export class Hud {
     const targetId = state.target?.body.id ?? null;
 
     let slot = 0;
+    let closest = Math.min(SIGNAL_TAG_RADIUS, width * 0.21);
+    let focus = -1;
     for (const signal of signals) {
       if (slot >= MAX_SIGNALS) {
         break;
@@ -358,9 +363,16 @@ export class Hud {
       node.root.style.top = `${top.toFixed(1)}px`;
 
       const centerDist = Math.hypot(left - cx, top - cy);
-      const tagAlpha = centerDist < SIGNAL_TAG_RADIUS ? Math.min(1, (1 - centerDist / SIGNAL_TAG_RADIUS) * 1.45) : 0;
-      node.tag.textContent = tagAlpha > 0.02 ? `${nameOf(signal.body)} · ${formatDistance(signal.distance)}` : "";
-      node.tag.style.opacity = tagAlpha.toFixed(2);
+      const guided = signal.id === state.guidingId;
+      if (guided || centerDist < closest) {
+        closest = guided ? -1 : centerDist;
+        focus = slot - 1;
+        node.tag.textContent = `${guided ? "Pulse · " : ""}${nameOf(signal.body)} · ${formatDistance(signal.distance)}`;
+        node.root.classList.toggle("guided", guided);
+      }
+    }
+    if (focus >= 0) {
+      this.#signalNodes[focus]!.root.classList.add("focused");
     }
     for (let i = slot; i < MAX_SIGNALS; i++) {
       this.#signalNodes[i]!.root.classList.remove("shown");
@@ -468,8 +480,7 @@ export class Hud {
     }
     const left = Math.min(width - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((x + 1) / 2) * width));
     const top = Math.min(height - EDGE_MARGIN, Math.max(EDGE_MARGIN, ((1 - y) / 2) * height));
-    this.#marker.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+    this.#bracket.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
     this.#marker.classList.toggle("edge", offScreen);
-    this.#marker.classList.toggle("flip", left > width * 0.68);
   }
 }

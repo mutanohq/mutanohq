@@ -5,11 +5,27 @@ import {
   driveSpeed,
   INITIAL_DRIVE_ENVELOPE,
   nextManualGear,
+  SUPERCRUISE_CLEARANCE,
   stepDriveEnvelope,
   stepThrottlePercent,
 } from "./regimes.ts";
 
 describe("regimes", () => {
+  it("tapers supercruise into system flight before the gravity well boundary", () => {
+    const cruise = (nearestClearance: number) =>
+      driveSpeed({
+        gear: "pulse",
+        throttle: 1,
+        boost: false,
+        pulseLevel: 1,
+        supercruiseLevel: 1,
+        nearestClearance,
+      });
+    expect(cruise(SUPERCRUISE_CLEARANCE + 1)).toBeCloseTo(cruise(SUPERCRUISE_CLEARANCE), 0);
+    expect(cruise(2 * SUPERCRUISE_CLEARANCE)).toBeLessThan(SUPERCRUISE_CLEARANCE);
+    expect(cruise(2 * SUPERCRUISE_CLEARANCE)).toBeGreaterThan(cruise(SUPERCRUISE_CLEARANCE));
+  });
+
   it("scales Normal flight smoothly with surface clearance and applies Boost", () => {
     const lowOrbit = driveSpeed({ throttle: 1, gear: "normal", boost: false, nearestClearance: 30_000 });
     const midApproach = driveSpeed({ throttle: 1, gear: "normal", boost: false, nearestClearance: 20_000_000 });

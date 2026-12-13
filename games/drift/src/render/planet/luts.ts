@@ -34,7 +34,7 @@ export const ATMOSPHERE_UNIFORMS = [
 ] as const;
 
 function lutMaterial(fragmentShader: string): ShaderMaterial {
-  const uniforms: Record<string, IUniform> = { transmittanceLut: { value: null } };
+  const uniforms: Record<string, IUniform> = { transmittanceLut: { value: null }, directionsPerAxis: { value: 8 } };
   for (const name of ATMOSPHERE_UNIFORMS) {
     uniforms[name] = { value: 0 };
   }
@@ -58,8 +58,10 @@ function lutTarget(width: number, height: number): WebGLRenderTarget {
 }
 
 // Shared by every planet: a slot copies its values in just before building its own LUTs.
-const transmittanceQuad = new FullScreenQuad(lutMaterial(TRANSMITTANCE_FRAGMENT));
-const multiScatteringQuad = new FullScreenQuad(lutMaterial(MULTI_SCATTERING_FRAGMENT));
+export const transmittanceMaterial = lutMaterial(TRANSMITTANCE_FRAGMENT);
+export const multiScatteringMaterial = lutMaterial(MULTI_SCATTERING_FRAGMENT);
+const transmittanceQuad = new FullScreenQuad(transmittanceMaterial);
+const multiScatteringQuad = new FullScreenQuad(multiScatteringMaterial);
 
 // A planet slot's atmosphere lookup tables, rebuilt on the GPU when the slot takes a new planet: well under a
 // millisecond there, against the 20 samples per pixel they save every frame.

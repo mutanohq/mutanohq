@@ -13,6 +13,7 @@ import type { Ship } from "./flight/ship.ts";
 import { type Planet, planetOffset, type PlanetType } from "./universe/planets.ts";
 import { offsetTo, type Position, positionAt, translate, type Vec3 } from "./universe/position.ts";
 import type { UniverseSource } from "./universe/source.ts";
+import { nearestStars } from "./universe/star-search.ts";
 
 const PLANET_TYPES: readonly PlanetType[] = ["rocky", "lava", "ocean", "ice", "gas-giant", "ice-giant"];
 // Stars searched, nearest first, for a planet of the asked type.
@@ -89,7 +90,7 @@ export function devPlacement(
     if (!hole) {
       throw new Error(`place: no ${kind === "hole" ? "black hole with a disk" : "bare black hole"} in reach`);
     }
-    const tilt = positiveNumber(second, 0.038);
+    const tilt = positiveNumber(second, 0.023);
     const normal = normalized(hole.disk?.normal ?? [0, 1, 0]);
     // A direction strictly orthogonal in the disk plane, then lifted toward the normal by `tilt`.
     const ref: Vec3 = Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
@@ -102,7 +103,7 @@ export function devPlacement(
       positionAt(hole.ly),
       direction,
       positiveNumber(first, 10) * hole.radius,
-      rotateAroundAxis(camUp, look, 0.045),
+      rotateAroundAxis(camUp, look, 0.017),
     );
   }
 
@@ -130,7 +131,7 @@ export function devPlacement(
     if (!type) {
       throw new Error(`place: planet type must be one of ${PLANET_TYPES.join(", ")}`);
     }
-    const stars = [...universe.stars].sort((a, b) => distanceTo(a.ly) - distanceTo(b.ly)).slice(0, PLANET_SEARCH);
+    const stars = nearestStars(universe.stars, { from, limit: PLANET_SEARCH });
     let planet: Planet | undefined;
     for (const star of stars) {
       planet = universe.planetsOf(star).find((candidate) => candidate.type === type);

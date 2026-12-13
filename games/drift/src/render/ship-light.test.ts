@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BlackHole, Star } from "../universe/bodies.ts";
 import { positionAt, type Vec3 } from "../universe/position.ts";
 import { ASTRONOMICAL_UNIT, EARTH_RADIUS, LIGHT_YEAR, SOLAR_RADIUS } from "../universe/units.ts";
-import { lightOnShip, type ShipPlanetBody } from "./ship-light.ts";
+import { lightOnShip, sameReflections, type ShipPlanetBody } from "./ship-light.ts";
 
 function star(ly: Vec3, luminosity: number): Star {
   return {
@@ -33,6 +33,19 @@ function hole(ly: Vec3, luminosity: number | null): BlackHole {
 
 const ship = positionAt([0, 0, 0]);
 const AU_LY = ASTRONOMICAL_UNIT / LIGHT_YEAR;
+
+it("reuses reflections for small orbital motion, refreshing on eclipse or new planet light", () => {
+  const sunlight = lightOnShip(ship, [star([AU_LY, 0, 0], 1)], [])!;
+  const shine = { direction: [0, 1, 0] as Vec3, strength: 0.35, color: [0.5, 0.5, 1] as Vec3 };
+  const lit = { ...sunlight, planetShine: shine };
+  expect(sameReflections(lit, { ...lit, planetShine: { ...shine, color: [...shine.color], strength: 0.351 } })).toBe(
+    true,
+  );
+  expect(sameReflections(lit, sunlight)).toBe(false);
+  expect(sameReflections(lit, { ...lit, eclipse: 0 })).toBe(false);
+  expect(sameReflections(lit, { ...lit, planetShine: { ...shine, direction: [0, 0, 1] } })).toBe(false);
+  expect(sameReflections(null, sunlight)).toBe(false);
+});
 
 describe("lightOnShip", () => {
   it("comes from the brightest source, not the nearest", () => {

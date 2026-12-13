@@ -16,10 +16,12 @@ import {
 
 import { PEAK_HEIGHT, type Planet } from "../../universe/planets.ts";
 import type { Vec3 } from "../../universe/position.ts";
+import { turbulence } from "../turbulence.ts";
 import { PlanetBake } from "./bake.ts";
+import { noiseUniforms } from "./glsl/noise.ts";
 import { AtmosphereLuts } from "./luts.ts";
 import { shellMaterial, surfaceMaterial } from "./materials.ts";
-import { JETS, type PlanetLook, planetLook, VORTICES } from "./params.ts";
+import { JETS, type PlanetLook, planetLook, SURFACE_KINDS, VORTICES } from "./params.ts";
 import { ringMaterial } from "./ring.ts";
 
 // How brightly starlight falls on a planet. Fixed rather than physical, the way an eye adapts: a world at
@@ -72,7 +74,8 @@ function slotUniforms(luts: AtmosphereLuts): Record<string, IUniform> {
     radiusMetres: { value: 1 },
     pixelAngle: { value: 0.001 },
     hasAtmosphere: { value: false },
-    kind: { value: 0 },
+    ...noiseUniforms(),
+    turbulentField: { value: turbulence },
     seed: { value: 0 },
     c0: { value: [1, 1, 1] },
     c1: { value: [1, 1, 1] },
@@ -100,7 +103,6 @@ function slotUniforms(luts: AtmosphereLuts): Record<string, IUniform> {
     ringInner: { value: 1 },
     ringOuter: { value: 2 },
     ringSeedOffset: { value: [0, 0, 0] },
-    baked: { value: false },
     bakedA: { value: null },
     bakedB: { value: null },
     bakedClouds: { value: null },
@@ -187,6 +189,16 @@ export class PlanetBodies {
         this.#assign(slot, planet);
       }
       slot.bake = this.#bakes.find((bake) => bake.planet === planet) ?? null;
+      // A slot can gain or lose a bake without changing planets. Both giant types
+      // use the same shader, with their own bands supplied through uniforms.
+      const material = slot.surface.material;
+      const kind = slot.look!.bands ? SURFACE_KINDS["gas-giant"] : slot.look!.kind;
+      const baked = String(slot.bake !== null);
+      if (material.defines["SURFACE_KIND"] !== kind || material.defines["HAS_BAKE"] !== baked) {
+        material.defines["SURFACE_KIND"] = kind;
+        material.defines["HAS_BAKE"] = baked;
+        material.needsUpdate = true;
+      }
       slot.group.position.set(offset[0], offset[1], offset[2]);
       slot.group.scale.setScalar(planet.radius);
       slot.spin = (2 * Math.PI * (time % planet.spinPeriod)) / planet.spinPeriod;
@@ -225,7 +237,6 @@ export class PlanetBodies {
     // Tilt the spin axis away from the orbit's pole, toward a direction set by the orbit's node.
     slot.group.rotation.set(planet.axialTilt, planet.node, 0, "YXZ");
     const u = slot.uniforms;
-    u["kind"]!.value = look.kind;
     u["seed"]!.value = look.seed;
     u["c0"]!.value = look.palette[0];
     u["c1"]!.value = look.palette[1];
@@ -315,7 +326,6 @@ export class PlanetBodies {
     if (bake?.stale) {
       bake.build(renderer, slot.look!.kind, slot.look!.seed, slot.look!.clouds > 0);
     }
-    u["baked"]!.value = bake !== null;
     u["bakedA"]!.value = bake?.fieldA ?? null;
     u["bakedB"]!.value = bake?.fieldB ?? null;
     u["bakedClouds"]!.value = bake?.clouds ?? null;

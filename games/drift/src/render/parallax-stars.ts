@@ -235,15 +235,15 @@ export class ParallaxStarfield {
       this.#pointEnergy[i] = e;
 
       if (showLines) {
-        const streakLen = (1.6 + 18 * streakStrength) * shell.speedScale * 4.2;
+        const streakLen = (1.6 + 14 * streakStrength) * shell.speedScale * 2.6;
         const li = i * 6;
         this.#linePos[li] = x;
         this.#linePos[li + 1] = y;
         this.#linePos[li + 2] = z;
-        this.#linePos[li + 3] = x - dx * streakLen;
-        this.#linePos[li + 4] = y - dy * streakLen;
-        this.#linePos[li + 5] = z - dz * streakLen;
-        this.#lineAlpha[i * 2] = Math.min(0.42, e * 0.55 * streakStrength);
+        this.#linePos[li + 3] = x + dx * streakLen;
+        this.#linePos[li + 4] = y + dy * streakLen;
+        this.#linePos[li + 5] = z + dz * streakLen;
+        this.#lineAlpha[i * 2] = Math.min(0.25, e * 0.35 * streakStrength);
         this.#lineAlpha[i * 2 + 1] = 0;
       }
     }

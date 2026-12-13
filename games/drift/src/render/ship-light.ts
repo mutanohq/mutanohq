@@ -42,12 +42,30 @@ export interface ShipLight {
   readonly planetShine: PlanetShine | null;
 }
 
-interface Source {
-  readonly ly: Vec3;
-  readonly luminosity: number;
-  readonly color: Vec3;
-  // Radius in metres.
-  readonly extent: number;
+// The reflection map filters tiny changes in direction and brightness away.
+const REFLECTION_THRESHOLD = 0.01;
+
+function sameSource(before: PlanetShine | null, after: PlanetShine | null): boolean {
+  if (!before || !after) {
+    return before === after;
+  }
+  return (
+    Math.abs(before.strength - after.strength) < REFLECTION_THRESHOLD &&
+    before.direction.every((value, i) => Math.abs(value - after.direction[i]!) < REFLECTION_THRESHOLD) &&
+    before.color.every((value, i) => Math.abs(value - after.color[i]!) < REFLECTION_THRESHOLD)
+  );
+}
+
+export function sameReflections(before: ShipLight | null, after: ShipLight | null): boolean {
+  if (!before || !after) {
+    return before === after;
+  }
+  return (
+    before.broad === after.broad &&
+    Math.abs(before.eclipse - after.eclipse) < REFLECTION_THRESHOLD &&
+    sameSource(before, after) &&
+    sameSource(before.planetShine, after.planetShine)
+  );
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -121,29 +139,21 @@ export function lightOnShip(
   holes: readonly BlackHole[],
   planets: readonly ShipPlanetBody[] = [],
 ): ShipLight | null {
-  const sources: Source[] = stars.map((star) => ({
-    ly: star.ly,
-    luminosity: star.luminosity,
-    color: star.color,
-    extent: star.radius,
-  }));
-  for (const hole of holes) {
-    if (hole.disk) {
-      sources.push({
-        ly: hole.ly,
-        luminosity: hole.disk.luminosity,
-        color: hole.color,
-        extent: hole.disk.outer * hole.radius,
-      });
-    }
-  }
-  let found: { offset: Vec3; flux: number; source: Source } | null = null;
-  for (const source of sources) {
-    const offset = offsetTo(position, source.ly);
-    const distanceLy = Math.hypot(offset[0], offset[1], offset[2]) / LIGHT_YEAR;
-    const flux = source.luminosity / (distanceLy * distanceLy);
-    if (flux > 0 && (!found || flux > found.flux)) {
-      found = { offset, flux, source };
+  // Keep only the best candidate instead of allocating a second star catalog every frame.
+  let found: { offset: Vec3; flux: number; color: Vec3; extent: number } | null = null;
+  for (const catalog of [stars, holes]) {
+    for (const source of catalog) {
+      const luminosity = source.kind === "star" ? source.luminosity : source.disk?.luminosity;
+      if (luminosity === undefined) {
+        continue;
+      }
+      const offset = offsetTo(position, source.ly);
+      const distanceLy = Math.hypot(offset[0], offset[1], offset[2]) / LIGHT_YEAR;
+      const flux = luminosity / (distanceLy * distanceLy);
+      if (flux > 0 && (!found || flux > found.flux)) {
+        const extent = source.kind === "star" ? source.radius : source.disk!.outer * source.radius;
+        found = { offset, flux, color: source.color, extent };
+      }
     }
   }
   if (!found) {
@@ -152,12 +162,12 @@ export function lightOnShip(
   const length = Math.hypot(found.offset[0], found.offset[1], found.offset[2]);
   const direction: Vec3 = [found.offset[0] / length, found.offset[1] / length, found.offset[2] / length];
   const t = (Math.log10(found.flux) - Math.log10(DARK_FLUX)) / (Math.log10(FULL_FLUX) - Math.log10(DARK_FLUX));
-  const eclipse = eclipseFactor(direction, length, found.source.extent, planets);
+  const eclipse = eclipseFactor(direction, length, found.extent, planets);
   return {
     direction,
-    color: found.source.color,
+    color: found.color,
     strength: Math.min(1, Math.max(0, t)),
-    broad: found.source.extent / length > BROAD_ANGLE,
+    broad: found.extent / length > BROAD_ANGLE,
     eclipse,
     planetShine: dominantPlanetShine(planets),
   };

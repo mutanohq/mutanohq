@@ -36,7 +36,9 @@ export function speedLimit(obstacles: readonly Obstacle[], direction: Vec3, dt: 
         continue;
       }
       const clearance = Math.max(distance - safeRadius, MIN_CLEARANCE * safeRadius);
-      limit = Math.min(limit, RESPONSE * clearance);
+      // Only the inward component spends clearance. A grazing pass should
+      // not lose its sideways speed for pointing a fraction below the limb.
+      limit = Math.min(limit, RESPONSE * clearance * (distance / along));
       continue;
     }
     // Aim just inside the edge, so the frame that stops there leaves the ship inside and the clearance rule
