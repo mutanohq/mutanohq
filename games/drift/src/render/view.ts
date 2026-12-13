@@ -52,7 +52,6 @@ export interface DrawOptions {
   readonly clock: number;
   // The angle one pixel spans, in radians.
   readonly pixelAngle: number;
-  readonly pulse?: boolean;
   readonly boostLevel?: number;
   readonly pulseLevel?: number;
   readonly supercruiseLevel?: number;
@@ -128,7 +127,8 @@ export class SpaceView {
     const systems: { star: (typeof universe.stars)[number]; offset: Vec3 }[] = [];
     for (const star of universe.stars) {
       const offset = offsetTo(position, star.ly);
-      const distance = Math.hypot(offset[0], offset[1], offset[2]);
+      // Loaded star offsets are well within the range where squaring is safe.
+      const distance = Math.sqrt(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
       const distanceLy = distance / LIGHT_YEAR;
       const angular = star.radius / Math.max(distance, 1);
       const pixels = angular / pixelAngle;
@@ -252,7 +252,12 @@ export class SpaceView {
       warpStretch: stretch,
       dt: options.dt,
     });
-    this.#dust.update(travelVelocity, options.pulse ?? false, nebulaState.density, nebulaState.color, options.dt);
+    this.#dust.update(travelVelocity, {
+      pulseLevel,
+      density: nebulaState.density,
+      color: nebulaState.color,
+      dt: options.dt,
+    });
 
     const dread = blackHoleDread(nearestRadii);
     const ambientMist = 0.24 * smoothstep(220, 95, nearestRadii) * smoothstep(18, 32, nearestRadii);

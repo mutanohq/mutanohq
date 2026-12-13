@@ -16,11 +16,11 @@ import {
 import type { Nebula } from "../universe/nebulae.ts";
 import { nebulaDensityAt } from "../universe/nebulae.ts";
 import { type Position, type Vec3 } from "../universe/position.ts";
-import { NOISE } from "./glsl.ts";
+import { turbulence, TURBULENCE } from "./turbulence.ts";
 
 const NEBULA_SLOTS = 2;
 const MAX_OCCLUDERS = 6;
-const MARCH_STEPS = 20;
+const MARCH_STEPS = 36;
 
 const sphere = new SphereGeometry(1, 32, 16);
 
@@ -56,7 +56,10 @@ function volumetricMaterial(): ShaderMaterial {
       seedOffset: { value: [0, 0, 0] },
       fade: { value: 1 },
       clock: { value: 0 },
+      turbulentField: { value: turbulence },
+      darkCloud: { value: false },
       occluderCount: { value: 0 },
+      marchSteps: { value: MARCH_STEPS },
       occluders: { value: makeOccluders() },
     },
     vertexShader: /* glsl */ `
@@ -68,7 +71,8 @@ function volumetricMaterial(): ShaderMaterial {
       }
     `,
     fragmentShader: /* glsl */ `
-      ${NOISE}
+      ${TURBULENCE}
+      uniform bool darkCloud;
       uniform vec3 centreView;
       uniform mat3 viewToWorld;
       uniform vec3 primaryColor;
@@ -78,6 +82,7 @@ function volumetricMaterial(): ShaderMaterial {
       uniform float fade;
       uniform float clock;
       uniform int occluderCount;
+      uniform int marchSteps;
       uniform vec4 occluders[${MAX_OCCLUDERS}];
       varying vec3 vViewPos;
 
@@ -88,10 +93,6 @@ function volumetricMaterial(): ShaderMaterial {
         if (h2 <= 0.0) return vec2(-1.0);
         float k = sqrt(h2);
         return vec2(b - k, b + k);
-      }
-
-      float interleavedNoise(vec2 xy) {
-        return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
       }
 
       void main() {
@@ -114,36 +115,41 @@ function volumetricMaterial(): ShaderMaterial {
         }
         if (tEnd <= tStart) discard;
 
-        float stepLen = (tEnd - tStart) / float(${MARCH_STEPS});
-        float jitter = interleavedNoise(gl_FragCoord.xy);
+        float stepLen = (tEnd - tStart) / float(marchSteps);
+        float jitter = 0.5 + 0.48 * (field(vec3(gl_FragCoord.xy, 0.5)) - 0.5);
         vec3 accum = vec3(0.0);
         float transmittance = 1.0;
         float forwardScatter = 0.65 + 0.55 * pow(max(dot(d, sunDirView), 0.0), 3.0);
 
-        for (int i = 0; i < ${MARCH_STEPS}; i++) {
+        for (int i = 0; i < marchSteps; i++) {
           float t = tStart + (float(i) + jitter) * stepLen;
           vec3 localView = t * d - centreView;
           float r2 = dot(localView, localView);
           if (r2 >= 1.0) continue;
 
           // Transform into the nebula's world-stable frame so orbiting/turning never rotates the cloud.
-          vec3 p = viewToWorld * localView * 2.6 + seedOffset + vec3(0.0, clock * 0.0012, 0.0);
-          vec3 warp = vec3(
-            fbm(p * 1.15, 3),
-            fbm(p * 1.15 + vec3(4.3, 1.7, 9.1), 3),
-            fbm(p * 1.15 + vec3(8.2, 6.4, 2.5), 3)
-          ) - 0.5;
-          float n = fbm(p * 1.85 + warp * 1.65, 5);
-          float filaments = pow(max(1.0 - abs(n * 2.0 - 1.0), 0.0), 2.2);
-          float radial = pow(1.0 - r2, 1.85);
-          float density = radial * smoothstep(0.24, 0.78, 0.35 * n + 0.72 * filaments) * fade;
+          vec3 local = viewToWorld * localView;
+          vec3 p = local * 2.25 + seedOffset + vec3(0.0, clock * 0.0012, 0.0);
+          vec3 warp = vec3(cloudsAt(p), cloudsAt(p.yzx + 7.1), cloudsAt(p.zxy - 4.3)) - 0.5;
+          // The proxy bounds the march. Bend the gas into loose lobes well
+          // inside it so the edge never traces the silhouette of the sphere.
+          vec3 lobe = local + 0.77 * warp;
+          float envelope = (1.0 - smoothstep(0.18, 0.96, dot(lobe, lobe)))
+            * (1.0 - smoothstep(0.62, 1.0, r2));
+          vec3 flow = p * 2.1 + warp * 1.55;
+          float n = cloudsAt(flow);
+          float wisps = cloudsAt(flow * 3.4 + 2.25 * n);
+          float folds = n + 0.28 * (wisps - 0.5);
+          float filaments = exp(-22.0 * abs(folds - 0.57));
+          float density = envelope * smoothstep(0.36, 0.69, folds + 0.32 * warp.y) * fade;
           if (density < 0.003) continue;
 
           // Dark dust knots absorb light while bright filaments scatter starlight.
-          float dust = smoothstep(0.55, 0.18, n);
-          vec3 gasColor = mix(secondaryColor, primaryColor, smoothstep(0.3, 0.75, n));
-          vec3 sampleLight = gasColor * (0.45 + 0.9 * filaments) * forwardScatter * (1.0 - 0.7 * dust);
-          float sigma = density * (1.4 + 2.2 * dust);
+          float dust = smoothstep(0.51, 0.77, folds + warp.x * 0.55);
+          vec3 gasColor = mix(secondaryColor, primaryColor, smoothstep(0.32, 0.68, wisps + warp.z));
+          vec3 sampleLight = gasColor * (0.34 + 1.7 * filaments) * forwardScatter
+            * (1.0 - 0.92 * dust) * (darkCloud ? 0.26 : 1.0);
+          float sigma = density * (1.15 + 5.4 * dust + (darkCloud ? 2.4 : 0.0));
           float stepTrans = exp(-sigma * stepLen);
           accum += transmittance * sampleLight * (1.0 - stepTrans) / max(sigma, 1e-4) * density;
           transmittance *= stepTrans;
@@ -240,6 +246,7 @@ export class VolumetricNebulae {
       ];
       u["fade"]!.value = fade;
       u["clock"]!.value = clock;
+      u["darkCloud"]!.value = nebula.variant === "dark";
 
       const occArray = u["occluders"]!.value as Vector4[];
       const count = Math.min(MAX_OCCLUDERS, occluders.length);

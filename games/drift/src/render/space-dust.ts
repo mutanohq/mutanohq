@@ -16,6 +16,7 @@ export class SpaceDust {
   readonly object: LineSegments;
   readonly #centers: Float32Array;
   readonly #positions: Float32Array;
+  readonly #colors = new Float32Array(DUST_COUNT * 6);
   readonly #geometry: BufferGeometry;
   readonly #material: LineBasicMaterial;
 
@@ -30,8 +31,10 @@ export class SpaceDust {
     }
     this.#geometry = new BufferGeometry();
     this.#geometry.setAttribute("position", new BufferAttribute(this.#positions, 3));
+    this.#geometry.setAttribute("color", new BufferAttribute(this.#colors, 3));
     this.#material = new LineBasicMaterial({
       color: 0xb8c8dc,
+      vertexColors: true,
       transparent: true,
       opacity: 0,
       blending: AdditiveBlending,
@@ -41,7 +44,20 @@ export class SpaceDust {
     this.object.frustumCulled = false;
   }
 
-  update(velocity: Vec3, pulse: boolean, nebulaDensity: number, nebulaColor: Vec3, dt: number): void {
+  update(
+    velocity: Vec3,
+    {
+      pulseLevel,
+      density: nebulaDensity,
+      color: nebulaColor,
+      dt,
+    }: {
+      pulseLevel: number;
+      density: number;
+      color: Vec3;
+      dt: number;
+    },
+  ): void {
     const speed = Math.hypot(velocity[0], velocity[1], velocity[2]);
     if (speed < 1) {
       this.object.visible = false;
@@ -53,11 +69,11 @@ export class SpaceDust {
     const dz = velocity[2] / speed;
 
     // Logarithmic visual speed keeps dust drifting naturally from low-orbit skims to Pulse Drive.
-    const visualSpeed = Math.min(240, Math.log10(1 + speed / 200) * 32) * (pulse ? 1.5 : 1);
+    const visualSpeed = Math.min(240, Math.log10(1 + speed / 200) * 24) * (1 + pulseLevel * 0.5);
     const speedFactor = Math.min(1, visualSpeed / 240);
-    const streak = 0.22 + 2.4 * speedFactor + (pulse ? 2.6 : 0);
+    const streak = 0.18 + 2.4 * speedFactor + 2.6 * pulseLevel;
 
-    this.#material.opacity = 0.04 + 0.12 * speedFactor + 0.1 * nebulaDensity;
+    this.#material.opacity = 0.04 + 0.12 * speedFactor + 0.34 * nebulaDensity;
     this.#material.color.setRGB(
       0.72 + (nebulaColor[0] - 0.72) * nebulaDensity * 0.8,
       0.78 + (nebulaColor[1] - 0.78) * nebulaDensity * 0.8,
@@ -78,10 +94,15 @@ export class SpaceDust {
       this.#positions[pi] = x;
       this.#positions[pi + 1] = y;
       this.#positions[pi + 2] = z;
-      this.#positions[pi + 3] = x - dx * streak;
-      this.#positions[pi + 4] = y - dy * streak;
-      this.#positions[pi + 5] = z - dz * streak;
+      this.#positions[pi + 3] = x + dx * streak;
+      this.#positions[pi + 4] = y + dy * streak;
+      this.#positions[pi + 5] = z + dz * streak;
+      // Hide the wrap at the box edges and fade close passes before they streak across the lens.
+      const distance = Math.hypot(x, y, z);
+      const fade = Math.max(0, Math.min(1, (HALF_BOX - distance) / 18, (distance - 6) / 12));
+      this.#colors.fill(fade, pi, pi + 3);
     }
     (this.#geometry.getAttribute("position") as BufferAttribute).needsUpdate = true;
+    (this.#geometry.getAttribute("color") as BufferAttribute).needsUpdate = true;
   }
 }

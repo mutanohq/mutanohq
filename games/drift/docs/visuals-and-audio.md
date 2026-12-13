@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-30
+last_updated: 2026-12-13
 scope: Lighting contrast, ship reflections, starfields and nebulae, planetary surfaces and rings, black-hole visuals, and procedural Web Audio.
 ---
 
@@ -31,6 +31,8 @@ Interstellar space should look deep, crisp, and structured rather than cluttered
 - **Galactic plane and dark dust:** The background sky renders a coherent galactic band threaded with **dark dust lanes that actively occlude background starlight** and subtly drifts across light-year travel, giving the sky depth, orientation, and ominous dark voids.
 - **Local space-dust motion field:** Subtle wrapping dust motes move past the ship inside a local volume around the camera, stretching softly with velocity and tinting inside nebulae so speed and scale are immediately legible without cluttering space.
 - **Raymarched 3D volumetric nebulae:** Reachable system-scale gas and dark-dust clouds march jittered 3D volumetric density in view space with analytical planet and star occlusion, so planets and black holes physically emerge out of fog as the ship flies through the cloud rather than looking like flat background billboards.
+
+The corona follows the true stellar limb, even when a close star sits at the edge of the frame. Inside a nebula, bright filaments scatter light, dark knots obscure the stars behind them, and nearby dust picks up the cloud's color. The diffuse gas causes no flight drag.
 
 ## Planetary surfaces, atmospheres, and rings
 

@@ -9,6 +9,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -298,6 +299,8 @@ function main(): void {
   composer.addPass(shipPass);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const antialias = new FXAAPass();
+  composer.addPass(antialias);
 
   const resize = (): void => {
     const ratio = qualityPixelRatio(settings);
@@ -385,6 +388,7 @@ function main(): void {
     input.setInvertY(settings.invertY);
     soundscape.setMasterVolume(settings.masterVolume);
     bloom.enabled = settings.quality !== "low";
+    antialias.enabled = settings.quality !== "low";
     resize();
   };
   applySettings(settings);
@@ -1020,7 +1024,6 @@ function main(): void {
       time,
       clock,
       pixelAngle: pixelAngle(),
-      pulse: pulseActive,
       boostLevel: driveEnv.boostLevel,
       pulseLevel: driveEnv.pulseLevel,
       supercruiseLevel: driveEnv.supercruiseLevel,

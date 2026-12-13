@@ -50,6 +50,7 @@ export function createSky(seed: number): SkyHandle {
     uniforms: {
       seedOffset: { value: [((seed >>> 0) % 997) * 1.37, ((seed >>> 10) % 991) * 0.71, ((seed >>> 20) % 983) * 1.13] },
       galNormal: { value: basis.normal },
+      octaves: { value: [3, 4, 5] },
       galCore: { value: basis.coreDir },
       travelOffset: { value: [0, 0, 0] },
     },
@@ -67,6 +68,7 @@ export function createSky(seed: number): SkyHandle {
       ${NOISE}
       uniform vec3 seedOffset;
       uniform vec3 galNormal;
+      uniform ivec3 octaves;
       uniform vec3 galCore;
       uniform vec3 travelOffset;
       varying vec3 vDirection;
@@ -102,16 +104,16 @@ export function createSky(seed: number): SkyHandle {
         float band = exp(-lat * lat * 26.0);
         float bulge = exp(-lat * lat * 10.0) * pow(coreAlign, 4.0);
         vec3 warp = vec3(
-          fbm(d * 3.0 + seedOffset + drift * 0.5, 3),
-          fbm(d * 3.0 + seedOffset + 13.7 + drift * 0.5, 3),
-          fbm(d * 3.0 + seedOffset + 29.1 + drift * 0.5, 3)
+          fbm(d * 3.0 + seedOffset + drift * 0.5, octaves.x),
+          fbm(d * 3.0 + seedOffset + 13.7 + drift * 0.5, octaves.x),
+          fbm(d * 3.0 + seedOffset + 29.1 + drift * 0.5, octaves.x)
         ) - 0.5;
-        float starHaze = fbm(d * 6.5 + warp * 0.7 + seedOffset + drift, 5);
-        float fineClumps = fbm(d * 18.0 + seedOffset * 1.4 + drift * 1.4, 3);
+        float starHaze = fbm(d * 6.5 + warp * 0.7 + seedOffset + drift, octaves.z);
+        float fineClumps = fbm(d * 18.0 + seedOffset * 1.4 + drift * 1.4, octaves.x);
 
         // Dark molecular dust lanes along the galactic equator actively occlude the starlight behind them.
-        float riftNoise = fbm(d * 7.5 + warp * 1.4 + seedOffset * 0.6 + drift, 5);
-        float riftDetail = fbm(d * 22.0 + seedOffset * 1.9 + drift * 1.6, 3);
+        float riftNoise = fbm(d * 7.5 + warp * 1.4 + seedOffset * 0.6 + drift, octaves.z);
+        float riftDetail = fbm(d * 22.0 + seedOffset * 1.9 + drift * 1.6, octaves.x);
         float riftShape = smoothstep(0.42, 0.68, riftNoise * 0.75 + riftDetail * 0.25);
         float dustLane = exp(-lat * lat * 190.0) * riftShape;
         float occlusion = 1.0 - 0.88 * dustLane;
@@ -122,9 +124,9 @@ export function createSky(seed: number): SkyHandle {
           + coreTint * (0.018 + 0.02 * starHaze) * bulge) * occlusion;
 
         // Ultra-subtle distant background glow; reachable 3D nebulae live in world space instead.
-        float nebMask = smoothstep(0.62, 0.86, fbm(d * 2.1 + seedOffset * 0.4 + drift * 0.8, 4));
-        float filaments = pow(max(1.0 - abs(fbm(d * 9.0 + warp + seedOffset + drift, 4) * 2.0 - 1.0), 0.0), 3.0);
-        vec3 nebTint = mix(vec3(0.45, 0.14, 0.12), vec3(0.14, 0.26, 0.46), fbm(d * 1.7 + seedOffset * 1.1, 3));
+        float nebMask = smoothstep(0.62, 0.86, fbm(d * 2.1 + seedOffset * 0.4 + drift * 0.8, octaves.y));
+        float filaments = pow(max(1.0 - abs(fbm(d * 9.0 + warp + seedOffset + drift, octaves.y) * 2.0 - 1.0), 0.0), 3.0);
+        vec3 nebTint = mix(vec3(0.45, 0.14, 0.12), vec3(0.14, 0.26, 0.46), fbm(d * 1.7 + seedOffset * 1.1, octaves.x));
         vec3 nebula = nebTint * nebMask * (0.008 + 0.012 * filaments) * (0.25 + 0.75 * band) * (1.0 - 0.65 * dustLane);
 
         vec3 color = bandColor + nebula + galaxy(d) * occlusion;
