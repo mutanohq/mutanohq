@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-30
+last_updated: 2026-12-12
 scope: Index of the project documentation.
 ---
 
@@ -10,16 +10,11 @@ scope: Index of the project documentation.
 
 Every document in `docs/` is listed here. Adding, moving, or deleting one updates this index in the same change.
 
-<!--
-The project's overview documents, for example:
-
 ## Overview
 
-| Document                        | Contains                                    |
-| ------------------------------- | ------------------------------------------- |
-| [Architecture](architecture.md) | What goes where and why.                    |
-| [Roadmap](roadmap.md)           | Current focus, what is planned, what is not. |
--->
+| Document                        | Contains                                                       |
+| ------------------------------- | -------------------------------------------------------------- |
+| [Architecture](architecture.md) | How games share libraries while keeping their choice of stack. |
 
 ## Guidelines
 
@@ -54,8 +49,8 @@ The project's overview documents, for example:
 
 ## Games
 
-| Game                                   | Contains                                                          |
-| -------------------------------------- | ----------------------------------------------------------------- |
-| [Drift](../games/drift/docs/README.md) | Engine-agnostic design specifications, architecture, and roadmap. |
+| Game                                   | Contains                                                        |
+| -------------------------------------- | --------------------------------------------------------------- |
+| [Drift](../games/drift/docs/README.md) | Game design, architecture, performance evaluation, and roadmap. |
 
 <!-- The project's own specifications, as a table with the same columns, and any further sections such as guides for the people who use or run what the project ships. -->
