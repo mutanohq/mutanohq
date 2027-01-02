@@ -1,6 +1,6 @@
 ---
 status: APPROVED
-last_updated: 2026-12-13
+last_updated: 2027-01-02
 scope: Coding conventions for every part of the project, in any language.
 ---
 
@@ -26,9 +26,9 @@ Name by domain intent. Avoid names that say only the type or the mechanism, such
 - Keep each package's public surface small and intentional.
 - Keep dependency direction clear: shared code does not import app-specific code.
 - Do not add compatibility layers unless there is a real consumer, persisted data, shipped behavior, or explicit requirement that needs one.
-- Do not add a dependency unless simple in-house code is clearly worse.
+- Do not add a dependency unless simple in-house code is clearly worse. [Dependency decisions](dependencies.md) covers evaluation, licensing and replacement.
 
-<!-- Where the project's architecture is recorded (for example `docs/architecture.md`), its layout and dependency direction, runtime boundaries, and what code must do to cross them. -->
+[Game architecture](../architecture.md) defines how games compose engine capabilities and where shared code belongs.
 
 ### Fix it upstream
 

@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-12-12
+last_updated: 2027-01-02
 scope: Index of the project documentation.
 ---
 
@@ -12,21 +12,22 @@ Every document in `docs/` is listed here. Adding, moving, or deleting one update
 
 ## Overview
 
-| Document                        | Contains                                                       |
-| ------------------------------- | -------------------------------------------------------------- |
-| [Architecture](architecture.md) | How games share libraries while keeping their choice of stack. |
+| Document                        | Contains                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| [Architecture](architecture.md) | Game ownership, engine capabilities, optional runtimes and language boundaries. |
+| [Roadmap](roadmap.md)           | How games and technical experiments guide engine and tooling development.       |
 
 ## Guidelines
 
-| Document                                     | Contains                                                                                                         |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [Brand](guidelines/brand.md)                 | The name, the voice, and the visual identity, and why each was chosen.                                           |
-| [Code](guidelines/code.md)                   | Naming, design, errors, inputs and state, testing practices, and documentation in code.                          |
-| [Documentation](guidelines/documentation.md) | Metadata, prompts, status and authority, recording decisions, exceptions, document roles, layout, and the voice. |
-| [Stack](guidelines/stack.md)                 | The conventions of the project's languages and the tools that check them.                                        |
-| [Security](guidelines/security.md)           | Secrets, untrusted input, what stays out of logs, and reviewing a change.                                        |
-
-<!-- The project's own guidelines, as rows of the table above. Delete the Brand row when the project has no brand guidelines or keeps them elsewhere. -->
+| Document                                           | Contains                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [Brand](guidelines/brand.md)                       | The name, the voice, and the visual identity, and why each was chosen.                                           |
+| [Code](guidelines/code.md)                         | Naming, design, errors, inputs and state, testing practices, and documentation in code.                          |
+| [Dependencies](guidelines/dependencies.md)         | Build or adopt decisions, licensing, maintenance and replacement.                                                |
+| [Documentation](guidelines/documentation.md)       | Metadata, prompts, status and authority, recording decisions, exceptions, document roles, layout, and the voice. |
+| [Game development](guidelines/game-development.md) | Starting a game, isolating playable scenarios and choosing development tools.                                    |
+| [Stack](guidelines/stack.md)                       | The conventions of the project's languages and the tools that check them.                                        |
+| [Security](guidelines/security.md)                 | Secrets, untrusted input, what stays out of logs, and reviewing a change.                                        |
 
 ## Repository references
 
@@ -41,16 +42,18 @@ Every document in `docs/` is listed here. Adding, moving, or deleting one update
 
 ## Specifications
 
-| Document                                | Contains                                                               |
-| --------------------------------------- | ---------------------------------------------------------------------- |
-| [Tests](specs/tests.md)                 | Test categories, where each lives, and coverage.                       |
-| [Stack tests](specs/stack-tests.md)     | The stack's runners, file names, configuration, scripts, and commands. |
-| [Binary assets](specs/binary-assets.md) | When a binary file may be committed, size budgets, and preparing one.  |
+| Document                                | Contains                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| [Tests](specs/tests.md)                 | Test categories, where each lives, and coverage.                           |
+| [Stack tests](specs/stack-tests.md)     | The stack's runners, file names, configuration, scripts, and commands.     |
+| [Game runtime](specs/game-runtime.md)   | Simulation, clocks, scheduling, rendering and resource lifetimes.          |
+| [Platforms](specs/platforms.md)         | Delivery paths, device capabilities, input, interruptions and persistence. |
+| [Performance](specs/performance.md)     | Game-specific budgets, measurement and repeatable comparisons.             |
+| [Binary assets](specs/binary-assets.md) | Authoring choices, Git budgets, the planned asset pipeline and streaming.  |
+| [Game quality](specs/game-quality.md)   | Player experience, accessibility and evidence for accepting game features. |
 
 ## Games
 
 | Game                                   | Contains                                                        |
 | -------------------------------------- | --------------------------------------------------------------- |
 | [Drift](../games/drift/docs/README.md) | Game design, architecture, performance evaluation, and roadmap. |
-
-<!-- The project's own specifications, as a table with the same columns, and any further sections such as guides for the people who use or run what the project ships. -->
