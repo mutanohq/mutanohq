@@ -1,6 +1,6 @@
 ---
 status: IMPLEMENTED
-last_updated: 2026-11-23
+last_updated: 2027-01-02
 scope: Setup, how the root scripts are implemented, the TypeScript and Vitest configuration, narrowing a run, and adding a package.
 ---
 
@@ -75,7 +75,11 @@ oxlint and oxfmt take paths: `pnpm exec oxlint packages/<directory>` and `pnpm e
 
 ## Adding a package
 
-Games live under `games/` and are stack-agnostic: a TypeScript game opts into the pnpm workspace, root `tsconfig.json` references, and `vitest.config.ts` globs just like an app, while a non-JS game owns its own toolchain and build/test commands inside its directory.
+The current pnpm workspace discovers packages one level below `apps/`, `packages/` and `games/`. A TypeScript game opts into the workspace, root `tsconfig.json` references and `vitest.config.ts` globs just like an app. A non-JS game owns its toolchain and build and test commands inside its directory.
+
+The [engine layout](architecture.md#what-belongs-where) allows nested npm packages under `engine/<capability>/`. Neither pnpm nor the Vitest project and coverage globs currently discover them. The first such package needs to add its paths to workspace discovery, type checking, tests and coverage in the same change. A Rust crate needs its own build and test integration and the [workspace checks for another language](workspace.md#git-hooks). The root gate does not run Cargo today.
+
+For a package in the current layout, the steps are as follows.
 
 1. Create it under `packages/` (a library), `apps/` (something deployed or run), or `games/` (a JS/TS game), with a `package.json` named `@<scope>/<directory>` (the scope every package in the repository shares), `"private": true` unless it is published, `"type": "module"`, and its dependencies as `catalog:` or `workspace:*`. A new third-party version goes in the catalog.
 2. Give it a `tsconfig.json` that extends `../../tsconfig.base.json`, sets `tsBuildInfoFile` to `./node_modules/.cache/tsconfig.tsbuildinfo`, adds the `lib` and `types` its runtime needs (`"types": ["node"]` and `@types/node` for Node.js code), and includes its `src/`, tests and `vitest.config.ts`.
